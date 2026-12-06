@@ -2234,3 +2234,21 @@ reports 0.12.5.
 **Not verified:** cargo-binstall itself was never run (not installed here); the aarch64 and macOS binaries were inspected, not run.
 
 **Open questions / handoff:** A third r/audiobookshelf post (an update from v0.8.5) is drafted for Paul to post himself.
+
+### 2026-12-06 — Claude Code (weekly security audit failing: `url` bumped to 2.5.9)
+
+**What changed:** Paul asked why the weekly "Security audit" run was red. `cargo audit` reported RUSTSEC-2026-0592 (stack overflow in
+`Url::origin()` on nested `blob:` URLs) against `url` 2.5.8, which `reqwest` and `tower-http` pull in. The advisory was published on
+2026-11-20, so the 11-16 run passed and the 11-23 and 11-30 runs failed with nothing changed in the repo. `Cargo.lock` now has `url` 2.5.9
+(the patched release) and `form_urlencoded` 1.2.3, which it requires. Lockfile only: no `Cargo.toml` or source changes. Practical exposure was
+very low: neither Absotui, `reqwest` 0.13.5 nor `tower-http` 0.6.11 calls `origin()`.
+
+**How it was verified:** `cargo build --locked`, `cargo test --locked` (174 passed) and the CI clippy command clean. `cargo audit` isn't installed
+here, so `cargo deny check advisories` was used on the new lock: RUSTSEC-2026-0592 is gone. It still flags `chrono` as unmaintained
+(RUSTSEC-2026-0543) and a yanked `pin-project-lite`; `cargo audit` only prints those as warnings and exits 0, but `cargo deny` treats unmaintained as an error.
+
+**Not verified:** the real audit workflow after the push (its `Cargo.lock` path filter should trigger it; the result is checked below if it
+has come back).
+
+**Open questions / handoff:** Not released - a dependency patch with no user-visible change rides the next release. `chrono` has no replacement
+upstream yet; if the warning ever becomes a failure, `--deny warnings` is what would do it, and the exception goes in `.cargo/audit.toml`.
