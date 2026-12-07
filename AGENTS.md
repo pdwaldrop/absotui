@@ -2302,3 +2302,17 @@ two tmux sessions, `-t a` picked the wrong one; use `-t '=a:'`.
 changelog entry. If `ctl status` is called after the TUI crashed mid-playback, it can still report the stale session until the
 next launch resets the flag. Steps 2 and 3 of the plan (status-message channel, multi-track re-downloads, cover cache cap;
 then bookmarks) are next.
+
+### 2026-12-06 — Claude Code (control interface: committed and pushed)
+
+**What changed:** Closes the "uncommitted" note above: with Paul's go-ahead the work went to `main` as 532cd7e (code) and
+0ee6989 (the entry). The macOS CI job then failed clippy: `PlaybackCommand::SeekTo` and `NowPlaying::cover_path` are only
+used by the Linux-only MPRIS module, so they were dead code there. 2d959db allows that on non-Linux targets.
+
+**How it was verified:** Before the fix commit, clippy with the CI flags was run with the three `target_os = "linux"` gates
+temporarily renamed to another OS (simulating the macOS build), clean; restored and re-run normally, clean, 184 tests
+passed. CI for 2d959db passed on ubuntu and macOS; the Security audit passed on the new lock.
+
+**Open questions / handoff:** Not released. v0.13.0 is planned after step 2 of the plan (status-message channel,
+multi-track books not re-downloading finished tracks, cover cache cap). Note for future Linux-only code: CI's macOS job is
+the only thing that compiles the non-Linux side.
