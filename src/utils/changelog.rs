@@ -1632,8 +1632,7 @@ let changelog_93 = "Changelog Absotui v0.12.4 (27/11/2026) \n\
          Enjoy!\n
          ####\n".to_string();
 
-let changelog_94 = format!(
-    "Changelog Absotui v{VERSION} (27/11/2026) \n\
+let changelog_94 = "Changelog Absotui v0.12.5 (27/11/2026) \n\
          \n\
          New:\n\
          - cargo binstall absotui now downloads the prebuilt binary from\n\
@@ -1641,10 +1640,32 @@ let changelog_94 = format!(
          - The README points Windows users to WSL 2.\n\
          \n\
          Enjoy!\n
+         ####\n".to_string();
+let changelog_95 = format!(
+    "Changelog Absotui v{VERSION} (07/12/2026) \n\
+         \n\
+         New:\n\
+         - Control playback from outside Absotui: absotui ctl play-pause,\n\
+           seek 30, next-chapter, volume-up, speed-up, stop and more, for\n\
+           keybinds and scripts. absotui ctl status prints what is playing\n\
+           (--format json, or --format waybar for a status bar module).\n\
+         - On Linux, media keys, headset buttons and desktop media widgets\n\
+           work through MPRIS while something is playing.\n\
+         \n\
+         Fixed:\n\
+         - Status messages no longer flicker or linger over the screen;\n\
+           one-off notices now disappear after a few seconds.\n\
+         - A book with several audio files that failed to download part-way\n\
+           keeps the files it already has and resumes, instead of starting\n\
+           over.\n\
+         - The cover cache is kept under 200 MB.\n\
+         \n\
+         Enjoy!\n
          ####\n"
 );
 
 
+    changelog.push_str(&changelog_95);
     changelog.push_str(&changelog_94);
     changelog.push_str(&changelog_93);
     changelog.push_str(&changelog_92);
