@@ -50,6 +50,10 @@ pub fn progress_time_diff(new_time: f64, old_time: f64) -> u32 {
 /// a pure, testable function - both timestamps are milliseconds since the Unix
 /// epoch, matching Audiobookshelf's own timestamp convention.
 pub fn format_age(published_at_ms: i64, now_ms: i64) -> String {
+    // No publish date (e.g. files added to the server by hand) comes through as 0.
+    if published_at_ms <= 0 {
+        return String::new();
+    }
     let days = (now_ms - published_at_ms).max(0) / (1000 * 60 * 60 * 24);
 
     fn pluralize(n: i64, unit: &str) -> String {
@@ -93,32 +97,33 @@ mod tests {
 
     #[test]
     fn single_day_is_singular() {
-        assert_eq!(format_age(0, DAY_MS), "1Day");
+        assert_eq!(format_age(DAY_MS, DAY_MS + DAY_MS), "1Day");
     }
 
     #[test]
     fn a_few_days_shows_days() {
-        assert_eq!(format_age(0, 2 * DAY_MS), "2Days");
+        assert_eq!(format_age(DAY_MS, DAY_MS + 2 * DAY_MS), "2Days");
     }
 
     #[test]
     fn single_week_is_singular() {
-        assert_eq!(format_age(0, 10 * DAY_MS), "1Week");
+        assert_eq!(format_age(DAY_MS, DAY_MS + 10 * DAY_MS), "1Week");
     }
 
     #[test]
     fn a_few_weeks_shows_weeks() {
-        assert_eq!(format_age(0, 20 * DAY_MS), "2Weeks");
+        assert_eq!(format_age(DAY_MS, DAY_MS + 20 * DAY_MS), "2Weeks");
     }
 
     #[test]
     fn a_few_months_shows_months() {
-        assert_eq!(format_age(0, 60 * DAY_MS), "2Months");
+        assert_eq!(format_age(DAY_MS, DAY_MS + 60 * DAY_MS), "2Months");
     }
 
     #[test]
     fn over_a_year_shows_years() {
-        assert_eq!(format_age(0, 400 * DAY_MS), "1Year");
+        assert_eq!(format_age(DAY_MS, 401 * DAY_MS), "1Year");
+        assert_eq!(format_age(0, 400 * DAY_MS), "");
     }
 }
 

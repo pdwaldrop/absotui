@@ -2529,3 +2529,17 @@ and back-navigation work as before; with the server down, opening a show shows t
 in the container); macOS.
 
 **Open questions / handoff:** waiting on Paul's go-ahead to push. No changelog entry yet.
+
+### 2026-12-07 — Claude Code (`R` and new episodes: no bug; undated episodes no longer show "56Years")
+
+**What changed:** Paul asked to investigate why `R` didn't show an episode the server had just added to New & Unfinished. It was
+a test-harness artifact, not an app bug: in a detached tmux session the first keypress is swallowed (the image-query reader
+thread, see the 2026-10-22 tmux entry), so that `R` never ran. Repeated with a real Audiobookshelf: `R` requests
+`/personalized` again and shows the new episode at the top, even when pressed right after the scan starts. While looking, the
+age column showed "56Years" for episodes with no publish date (files added to the server by hand come through as 0);
+`format_age` (`src/utils/convert_seconds.rs`) now leaves it blank.
+
+**How it was verified:** `cargo test --locked` 205 passed, CI clippy command clean. Live against the Docker Audiobookshelf with a
+logging proxy (scratch config): three episodes added one by one, each appeared after `R`; the age column is blank for them.
+
+**Open questions / handoff:** Waiting on Paul's go-ahead to push, together with the two earlier commits from this session.
