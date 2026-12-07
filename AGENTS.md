@@ -2252,3 +2252,53 @@ has come back).
 
 **Open questions / handoff:** Not released - a dependency patch with no user-visible change rides the next release. `chrono` has no replacement
 upstream yet; if the warning ever becomes a failure, `--deny warnings` is what would do it, and the exception goes in `.cargo/audit.toml`.
+
+### 2026-12-06 — Claude Code (control interface: `absotui ctl` and MPRIS, uncommitted)
+
+**What changed:** Paul approved the plan and its five design answers (`ctl` seeks any number of seconds and media keys use
+the in-app 10 s step; MPRIS on by default on Linux, registered only while playing; `absotui ctl <verb>`; a built-in Waybar
+format; macOS left out for MPRIS). Three parts:
+1. *One command path* (`src/player/control.rs`, replaces `player/integrated/handle_key_player.rs`): `PlaybackCommand`
+   (toggle/play/pause, relative seek, book-wide seek, next/previous chapter, volume, speed, stop) and `execute`, used by the
+   keys in `app.rs`, by `ctl` and by MPRIS. The key behavior is unchanged. `now_playing()` reads the shared listening session
+   (title, author, podcast, chapter progress, paused, speed, volume) for `ctl status` and MPRIS.
+2. *`absotui ctl`* (`src/utils/ctl.rs`, a clap subcommand handled before anything else starts): `play-pause`, `play`,
+   `pause`, `stop`, `next-chapter`, `prev-chapter`, `seek <seconds>` (negative goes back), `volume-up/down`,
+   `speed-up/down`, `status [--format text|json|waybar]`. It runs in its own process: it builds the player from
+   `config.toml` and the user from the database, talks to the running player directly, and writes the same database rows
+   the keys do (the TUI picks those up on its 250 ms tick, since another process's writes don't fire the wake hook).
+   Nothing playing: commands print "Nothing is playing." and exit 1; `status` exits 0 (Waybar format with empty text, which
+   hides the module).
+3. *MPRIS* (`src/player/mpris.rs`, Linux only, `zbus` 6 with only its `tokio` and `service` features, so no second async
+   runtime): a task spawned at startup checks every 500 ms; while this process owns playback (`owns_playback`, so a second
+   Absotui never registers) it holds `org.mpris.MediaPlayer2.absotui.instance<pid>` with the root and Player interfaces, and
+   drops the bus connection (the name goes away) when playback ends. Next/Previous are chapters, Seek/SetPosition seek
+   (SetPosition book-wide through `pending_seek`), metadata has title, author, album (podcast or book title), length,
+   track id and the cached cover as `mpris:artUrl`. PlaybackStatus, Metadata, Rate, Volume and CanGoNext/Previous emit
+   PropertiesChanged; a position jump beyond what playback explains emits Seeked. No config switch to turn it off.
+README: a feature bullet and a "Controlling playback from outside Absotui" section with a Waybar example.
+
+**How it was verified:** `cargo build`/`test` (184 passed: 174 plus 10 new - chapter-jump targets, `ctl` text/JSON/Waybar
+output and markup escaping, signed seek parsing, MPRIS track ids, seek detection, cover URL escaping, metadata keys) and the
+CI clippy command clean; `cargo deny check advisories` shows only the known `chrono` unmaintained notice. Live, debug build,
+against a throwaway fake Audiobookshelf (book with three 100 s chapters) with its own config dir, `XDG_RUNTIME_DIR` (own mpv
+socket), VLC port 51299, mpv/VLC set to null audio, and a private `dbus-daemon` for the session bus - Paul's config, player,
+session bus and server were not touched (no Absotui of his was running). On mpv and on VLC: MPRIS PlayPause/Play
+(PlaybackStatus follows, PropertiesChanged seen with `busctl monitor`), Seek +30 / -5 (Seeked signal), Next/Previous
+chapter, SetPosition (and ignored with the wrong track id), Stop (session closed, progress saved, bus name gone); `ctl`
+pause (twice is a no-op), play, seek ±, chapters, speed and volume (the player bar and MPRIS Rate/Volume follow), stop,
+status in all three formats, and "Nothing is playing." when idle. In-app keys (space, p, P, O, o, X) still work on mpv. A
+second Absotui started during playback did not register on the bus; Q in the playing one stopped VLC, closed the session and
+removed the name. On VLC, pausing then seeking leaves it playing and the player bar says so (existing VLC behavior).
+
+**Not verified:** a real Audiobookshelf, a podcast episode (the fake has books only; metadata for episodes is unit-tested),
+real media keys / a headset / `playerctl` (not installed) / a real Waybar (only the JSON shape), a desktop shell's media
+widget, macOS (`ctl` should work there; MPRIS isn't built), and a machine without a session bus (the task logs a warning and
+retries once a minute while playing). Test-setup note: VLC fails to start an HTTP stream with `--start-time` on a silent
+22 kHz mono MP3 ("buffer deadlock prevented"); a quiet 44.1 kHz tone works - a fixture problem, not an app one. Also: with
+two tmux sessions, `-t a` picked the wrong one; use `-t '=a:'`.
+
+**Open questions / handoff:** Not committed - waiting on Paul's go-ahead; a v0.13.0 (minor, new feature) would need a
+changelog entry. If `ctl status` is called after the TUI crashed mid-playback, it can still report the stale session until the
+next launch resets the flag. Steps 2 and 3 of the plan (status-message channel, multi-track re-downloads, cover cache cap;
+then bookmarks) are next.
