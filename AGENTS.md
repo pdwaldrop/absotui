@@ -2543,3 +2543,24 @@ age column showed "56Years" for episodes with no publish date (files added to th
 logging proxy (scratch config): three episodes added one by one, each appeared after `R`; the age column is blank for them.
 
 **Open questions / handoff:** Waiting on Paul's go-ahead to push, together with the two earlier commits from this session.
+
+### 2026-12-07 — Claude Code (v0.15.0 release; AUR draft bumped; crates.io 0.14.1 and 0.15.0)
+
+**What changed:** First, a correction: 0.13.0 was never actually published to crates.io (the 2026-12-07 v0.13.0 entry says it was);
+crates.io went from 0.12.5 straight to 0.14.1. The saved crates.io token had disappeared from Paul's laptop; he ran `cargo login`
+again, and 0.14.1 was published from there through a Remote Control session. Then Paul asked for the next minor release: v0.15.0 carries
+1cb8106 (download paths right after a partial folder move, finished book tracks found in the new folder, episode lists drawn without
+copies), a25aa79 (a show's episodes load when it's opened, not every show's at startup and on `R`) and fa0fbf4 (blank age for undated
+episodes). The v0.14.1 changelog entry was frozen and a v0.15.0 one added (e3d9e42); the bump commit is 05e6fba. AUR draft at 0.15.0
+(only the two tarball checksums changed).
+
+**How it was verified:** `cargo build`, `cargo test --locked` (205 passed) and the CI clippy command clean; CI on e3d9e42 passed on ubuntu
+and macOS. Cut Release and Release succeeded on the first attempt; all 12 assets are on the release, downloaded fresh, and every file
+matches `SHA256SUMS.txt`. The x86_64 binary reports 0.15.0, contains the frozen v0.14.1 entry, highest glibc 2.34. `main`, `stable` and the
+tag sit on 05e6fba, and the four files the installer fetches from `stable` are byte-identical to the release assets. AUR checksums taken
+from that `SHA256SUMS.txt`; `.SRCINFO` edited by hand (no `makepkg` in the cloud container).
+
+**Not verified:** `makepkg`; a real `absotui --update` or fresh install; the aarch64 and macOS binaries were not run.
+
+**Open questions / handoff:** crates.io publishing goes through a Remote Control session on Paul's laptop (`~/Projects/absotui`, `cargo
+publish --locked`); his token is stored there again.
