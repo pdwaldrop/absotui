@@ -18,6 +18,7 @@ pub enum PlaybackCommand {
     Pause,
     Seek(i32),
     /// A position in the whole book or episode, in seconds.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     SeekTo(u32),
     NextChapter,
     PreviousChapter,
@@ -179,6 +180,7 @@ pub struct NowPlaying {
 }
 
 impl NowPlaying {
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn cover_path(&self) -> Option<PathBuf> {
         [&self.id_episode, &self.id_item]
             .into_iter()
