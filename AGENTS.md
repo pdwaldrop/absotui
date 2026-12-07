@@ -2350,3 +2350,23 @@ removed. The login screen's missing-key error renders as its five lines at the b
 
 **Open questions / handoff:** Not committed - waiting on Paul's go-ahead. With this, v0.13.0 can be cut (needs a
 changelog entry first).
+
+### 2026-12-07 — Claude Code (v0.13.0 release; AUR draft bumped; crates.io)
+
+**What changed:** Cut v0.13.0 (minor - a new user-facing feature) at Paul's request. It carries everything since v0.12.5: `absotui
+ctl` and MPRIS (532cd7e, 2d959db), the `url` 2.5.9 bump (2778b64), and the step 2 cleanups (af41750: status messages drawn in the
+frame, resumable multi-file book downloads, cover cache limit). The v0.12.5 changelog entry was frozen and a v0.13.0 one added
+(4d7a73d); the workflow's bump commit is cea8222. AUR draft at 0.13.0 (only the two tarball checksums changed); published to
+crates.io.
+
+**How it was verified:** `cargo test` (187 passed) and the CI clippy command clean; CI on 4d7a73d passed on ubuntu and macOS. Cut
+Release and Release succeeded on the first attempt; all 12 assets are on the release, downloaded fresh, and every file matches
+`SHA256SUMS.txt`. The x86_64 binary reports 0.13.0 and carries the new entry and the frozen v0.12.5 one; highest glibc 2.34.
+`main`, `stable` and the tag sit on cea8222, and the four installer files served from `stable` are byte-identical to the release
+assets. AUR: `makepkg -f --nodeps` passed all four host checksums and the packaged binary reports 0.13.0.
+
+**Not verified:** a real `absotui --update` or fresh install; the aarch64 and macOS binaries were not run; MPRIS with real media
+keys or a desktop widget, and `ctl` on macOS.
+
+**Open questions / handoff:** Paul's installed copy is v0.12.5 until he runs `absotui --update`. Step 3 of the plan (bookmarks
+synced with Audiobookshelf) is next if he wants it.

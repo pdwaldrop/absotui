@@ -1,6 +1,6 @@
 # Maintainer: Paul Waldrop <pwaldrop2@gmail.com>
 pkgname=absotui-bin
-pkgver=0.12.5
+pkgver=0.13.0
 pkgrel=1
 pkgdesc="A fun, fast, and intuitive TUI client for Audiobookshelf"
 arch=('x86_64' 'aarch64')
@@ -28,8 +28,8 @@ source=(
     "absotui-${pkgver}.desktop::https://github.com/pdwaldrop/absotui/releases/download/v${pkgver}/absotui.desktop"
     "absotui-${pkgver}.svg::https://github.com/pdwaldrop/absotui/releases/download/v${pkgver}/absotui.svg"
 )
-sha256sums_x86_64=('0db415d6cc29cb70f8d6d00265ec53b2387a72bd1537b34e08f32f0eb5646ae1')
-sha256sums_aarch64=('ecc665eb688a5f52627fee01fac2a0a82b665670f7a683886a735332b920cec7')
+sha256sums_x86_64=('c9b2a033b74838ded6cc1fa5ab50bd9f7d1a19144999fcaac9bd444e5f09c07c')
+sha256sums_aarch64=('33e3116813b1558b8643007e213f6e8baa12c12d09c243ae19429a01a486c9db')
 sha256sums=('f9702f9508049a514d8df8525d90fe7ef9d886285f2f8e8e6009bf77f98f8144'
             '31112a9600a4448c75a94b4f276d14140aed4269a0e72092d3303e9ff34a421f'
             '2fee11a294408461a228d7313a64f64565b171dc2281a354b92690d756d9e509')
