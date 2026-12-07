@@ -2502,3 +2502,30 @@ the VLC warning and window title against a real server (unit-tested only, see th
 
 **Open questions / handoff:** Not on crates.io yet (0.14.0 isn't either): Paul runs `cargo publish --locked` on `main` at 14000b8 or
 later from his own machine; publishing 0.14.1 is enough, 0.14.0 can be skipped. #14 and #16 closed with a note; #15 and #17 stay open.
+
+### 2026-12-07 — Claude Code (bug and optimization scan; two fixes, committed locally, not pushed)
+
+**What changed:** Paul asked for a scan; nothing serious turned up (the 0.13/0.14 code read clean). He approved fixing the findings:
+1. *Folder move (0.14 upgrade):* if moving `downloads/` failed partway, the database kept the old paths for files that had
+   already moved. `rewrite_download_paths` now runs after a partial move too, and only rewrites a path whose file is in the new
+   folder (`moved_path` in `src/db/crud.rs`). A cross-file-system copy that fails (e.g. disk full) no longer leaves a
+   `.moving` file behind. A half-finished multi-file book's `.progress` file finds its finished tracks by file name in today's
+   downloads folder, so it doesn't re-download them after the move (`FinishedTrack::local_path`).
+2. *Episode lists load when a show is opened* (`open_podcast`, `poll_pod_ep_fetch` in `src/app.rs`): startup and `R` used to
+   fetch every show's full episode list (one request per show, about 15 MB for Paul's 22 shows). Now a show's list is fetched the
+   first time it's opened (from Library or search) and kept for that App's life; `R` starts afresh. "Loading episodes..." shows
+   while it loads, the show opens if it's still selected when the list arrives, and a failed fetch says so and can be retried. The
+   `all_*_pod_ep` and `all_*_pod_ep_search` parallel arrays are gone.
+3. The episode list no longer clones every title on each frame.
+
+**How it was verified:** `cargo test --locked` 205 passed (new: partial-move path rewrite, finished-track lookup), CI clippy command
+clean. Partial move reproduced live with a 1 MB tmpfs as the data folder: v0.14.1's logic left the moved file's row pointing at the old
+folder; the fix rewrote only that row and left no `.moving` file. Episode loading live against a real Audiobookshelf (Docker, 3
+podcast shows, a counting proxy; scratch config): v0.14.1 made 3 episode-list requests at startup and 3 more on `R`; the new build made
+0 at startup and on `R`, 1 when a show was first opened, 0 when reopened, and 1 for a show opened from search. Episode `/` filter, Esc,
+and back-navigation work as before; with the server down, opening a show shows the error and a retry after it's back opens it.
+
+**Not verified:** moving the cursor away while a slow list is loading (the show then doesn't open; logic only); playback (no player
+in the container); macOS.
+
+**Open questions / handoff:** waiting on Paul's go-ahead to push. No changelog entry yet.

@@ -164,9 +164,7 @@ async fn main() -> Result<()> {
             // request itself (about once every 50 minutes) runs in the background.
             app.refresh_token_if_needed();
 
-            // Merges the background podcast-episode-list fetch spawned in App::new()
-            // into the live app the moment it's ready (see bug_id 3f729c) - a no-op
-            // once already consumed or while still in flight.
+            // Opens a podcast whose episode list was still being fetched when it was selected.
             app.poll_pod_ep_fetch();
 
             // Merges the background podcast search/feed-fetch, or the create+seed

@@ -994,11 +994,9 @@ impl App {
 
         let render_list_title = "Search result";
 
-        // Search matches title or author. The filter and gathers below only change with the query or when the
-        // episode prefetch lands, so they're recomputed then, not every frame.
-        let episodes_ready = self.pod_ep_receiver.is_none();
-        let filter_is_stale = self.search_filter_cache.as_ref()
-            .is_none_or(|(query, ready)| *query != self.search_query || *ready != episodes_ready);
+        // Search matches title or author. The filter and gathers below only change with the query, so
+        // they're recomputed then, not every frame.
+        let filter_is_stale = self.search_filter_cache.as_ref().is_none_or(|query| *query != self.search_query);
         if filter_is_stale {
             let query = self.search_query.to_lowercase();
             let idx_and_titles: Vec<(usize, String)> = self.titles_library
@@ -1047,48 +1045,12 @@ impl App {
                 .map(|&i| self.duration_library[i])
                 .collect();
 
-            self.all_titles_pod_ep_search = index_to_keep
-                .iter()
-                .filter_map(|&i| self.all_titles_pod_ep.get(i).cloned())
-                .collect();
-            self.all_ids_pod_ep_search = index_to_keep
-                .iter()
-                .filter_map(|&i| self.all_ids_pod_ep.get(i).cloned())
-                .collect();
-            self.all_subtitles_pod_ep_search = index_to_keep
-                .iter()
-                .filter_map(|&i| self.all_subtitles_pod_ep.get(i).cloned())
-                .collect();
-            self.all_seasons_pod_ep_search = index_to_keep
-                .iter()
-                .filter_map(|&i| self.all_seasons_pod_ep.get(i).cloned())
-                .collect();
-            self.all_episodes_pod_ep_search = index_to_keep
-                .iter()
-                .filter_map(|&i| self.all_episodes_pod_ep.get(i).cloned())
-                .collect();
-            self.all_authors_pod_ep_search = index_to_keep
-                .iter()
-                .filter_map(|&i| self.all_authors_pod_ep.get(i).cloned())
-                .collect();
-            self.all_descs_pod_ep_search = index_to_keep
-                .iter()
-                .filter_map(|&i| self.all_descs_pod_ep.get(i).cloned())
-                .collect();
-            self.all_titles_pod_search = index_to_keep
-                .iter()
-                .filter_map(|&i| self.all_titles_pod.get(i).cloned())
-                .collect();
-            self.all_durations_pod_ep_search = index_to_keep
-                .iter()
-                .filter_map(|&i| self.all_durations_pod_ep.get(i).cloned())
-                .collect();
             self.ids_library_pod_search = index_to_keep
                 .iter()
                 .map(|&i| self.ids_library[i].clone())
                 .collect();
             self.search_titles_cache = titles_search_book_or_pod;
-            self.search_filter_cache = Some((self.search_query.clone(), episodes_ready));
+            self.search_filter_cache = Some(self.search_query.clone());
         }
         let titles_search_book_or_pod = std::mem::take(&mut self.search_titles_cache);
 

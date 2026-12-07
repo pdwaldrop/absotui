@@ -18,7 +18,7 @@ use crate::api::libraries::get_all_libraries::get_all_libraries;
 use crate::api::podcasts::search_podcast::{search_podcast, PodcastSearchResult};
 use crate::api::podcasts::get_podcast_feed::get_podcast_feed;
 use crate::api::library_items::delete_library_item::delete_library_item;
-use crate::api::library_items::get_pod_ep::{get_pod_ep, Root as GetPodEpRoot};
+use crate::api::library_items::get_pod_ep::get_pod_ep;
 use crate::logic::handle_input::handle_l_book::handle_l_book;
 use crate::logic::handle_input::handle_l_pod::handle_l_pod;
 use crate::logic::handle_input::handle_l_pod_home::handle_l_pod_home;
@@ -271,24 +271,14 @@ pub struct App {
     // than a separate `Terminal` instance racing the main loop's own. `TextArea` owns
     // its own text/cursor state, so it lives on `App` for as long as the box is open.
     pub is_search_active: bool,
-    // Search results are recomputed only when the query (or the episode prefetch) changes.
-    pub(crate) search_filter_cache: Option<(String, bool)>,
+    // Search results are recomputed only when the query changes.
+    pub(crate) search_filter_cache: Option<String>,
     pub(crate) search_titles_cache: Vec<String>,
     pub search_textarea: ratatui_textarea::TextArea<'static>,
     pub is_podcast: bool,
-    // Set only while the background fetch spawned in `App::new()` is still in flight -
-    // see `fetch_all_pod_ep` and `poll_pod_ep_fetch`. `None` both before any podcast
-    // library is loaded and after the one batch this ever delivers has been consumed.
-    pub(crate) pod_ep_receiver: Option<tokio::sync::oneshot::Receiver<PodEpBatch>>,
-    pub all_titles_pod_ep: Vec<Vec<String>>,
-    pub all_ids_pod_ep: Vec<Vec<String>>,
-    pub all_subtitles_pod_ep: Vec<Vec<String>>,
-    pub all_seasons_pod_ep: Vec<Vec<String>>,
-    pub all_episodes_pod_ep: Vec<Vec<String>>,
-    pub all_authors_pod_ep: Vec<Vec<String>>,
-    pub all_descs_pod_ep: Vec<Vec<String>>,
-    pub all_titles_pod: Vec<Vec<String>>,
-    pub all_durations_pod_ep: Vec<Vec<String>>,
+    // A show's episodes, fetched the first time it's opened (keyed by podcast id); `R` starts afresh.
+    pub(crate) pod_ep_cache: std::collections::HashMap<String, PodEpisodes>,
+    pub(crate) pod_ep_loading: Option<PodEpLoad>,
     pub titles_pod_ep: Vec<String>,
     pub ids_pod_ep: Vec<String>,
     // `/` in an episode list: the query and the matching episodes' indices in that show's lists.
@@ -302,11 +292,9 @@ pub struct App {
     pub titles_pod: Vec<String>,
     pub durations_pod_ep: Vec<String>,
     pub ids_ep_cnt_list: Vec<String>,
-    pub all_titles_pod_ep_search: Vec<Vec<String>>,
     pub titles_pod_ep_search: Vec<String>,
     pub is_from_search_pod: bool,
     pub ids_library_pod_search: Vec<String>,
-    pub all_ids_pod_ep_search: Vec<Vec<String>>,
     pub libraries_names: Vec<String>,
     pub media_types: Vec<String>,
     pub libraries_ids: Vec<String>,
@@ -351,13 +339,6 @@ pub struct App {
     pub descs_pod_ep_search: Vec<String>,
     pub titles_pod_search: Vec<String>,
     pub durations_pod_ep_search: Vec<String>,
-    pub all_subtitles_pod_ep_search: Vec<Vec<String>>,
-    pub all_seasons_pod_ep_search: Vec<Vec<String>>,
-    pub all_episodes_pod_ep_search: Vec<Vec<String>>,
-    pub all_authors_pod_ep_search: Vec<Vec<String>>,
-    pub all_descs_pod_ep_search: Vec<Vec<String>>,
-    pub all_titles_pod_search: Vec<Vec<String>>,
-    pub all_durations_pod_ep_search: Vec<Vec<String>>,
     pub auth_names_pod_search_book: Vec<String>,
     pub auth_names_search_book: Vec<String>,
     pub published_year_library_search_book: Vec<String>,
@@ -420,79 +401,38 @@ struct PodcastHomeData {
     embedded_cover_ino: Vec<Option<String>>,
 }
 
-/// One full batch of "every podcast's episode list" data - see `App`'s `all_*_pod_ep`
-/// fields and `fetch_all_pod_ep`'s doc comment for why this is fetched in the
-/// background rather than as part of `App::new()` itself.
-pub(crate) struct PodEpBatch {
-    titles: Vec<Vec<String>>,
-    ids: Vec<Vec<String>>,
-    subtitles: Vec<Vec<String>>,
-    seasons: Vec<Vec<String>>,
-    episodes: Vec<Vec<String>>,
-    authors: Vec<Vec<String>>,
-    descs: Vec<Vec<String>>,
-    titles_pod: Vec<Vec<String>>,
-    durations: Vec<Vec<String>>,
+#[derive(Clone, Default)]
+pub(crate) struct PodEpisodes {
+    titles: Vec<String>,
+    ids: Vec<String>,
+    subtitles: Vec<String>,
+    seasons: Vec<String>,
+    episodes: Vec<String>,
+    authors: Vec<String>,
+    descs: Vec<String>,
+    titles_pod: Vec<String>,
+    durations: Vec<String>,
 }
 
-/// Fetches every podcast's episode list in the background (concurrently, in request order). A failed
-/// podcast gets an empty list, so the result stays index-aligned with `ids_library`.
-async fn fetch_all_pod_ep(token: String, server_address: String, ids_library: Vec<String>) -> PodEpBatch {
-    let mut batch = PodEpBatch {
-        titles: Vec::with_capacity(ids_library.len()),
-        ids: Vec::with_capacity(ids_library.len()),
-        subtitles: Vec::with_capacity(ids_library.len()),
-        seasons: Vec::with_capacity(ids_library.len()),
-        episodes: Vec::with_capacity(ids_library.len()),
-        authors: Vec::with_capacity(ids_library.len()),
-        descs: Vec::with_capacity(ids_library.len()),
-        titles_pod: Vec::with_capacity(ids_library.len()),
-        durations: Vec::with_capacity(ids_library.len()),
-    };
+pub(crate) struct PodEpLoad {
+    id: String,
+    from_search: bool,
+    rx: tokio::sync::oneshot::Receiver<Result<PodEpisodes>>,
+}
 
-    // Owned futures built up front: mapping inside stream::iter makes rustc infer a lifetime that breaks
-    // `Send` when this is awaited inside a spawned task.
-    let mut episode_list_futures = Vec::with_capacity(ids_library.len());
-    for id_library in &ids_library {
-        let token = token.clone();
-        let server_address = server_address.clone();
-        let id_library = id_library.clone();
-        episode_list_futures.push(async move { get_pod_ep(&token, server_address, id_library.as_str()).await });
-    }
-    let episode_lists: Vec<Result<GetPodEpRoot>> = stream::iter(episode_list_futures)
-        .buffered(MAX_CONCURRENT_REQUESTS)
-        .collect()
-        .await;
-
-    for result in episode_lists {
-        let podcast_episode = match result {
-            Ok(p) => p,
-            Err(e) => {
-                error!("[fetch_all_pod_ep] failed to fetch a podcast's episode list, treating it as empty for now: {e}");
-                batch.titles.push(Vec::new());
-                batch.ids.push(Vec::new());
-                batch.subtitles.push(Vec::new());
-                batch.seasons.push(Vec::new());
-                batch.episodes.push(Vec::new());
-                batch.authors.push(Vec::new());
-                batch.descs.push(Vec::new());
-                batch.titles_pod.push(Vec::new());
-                batch.durations.push(Vec::new());
-                continue;
-            }
-        };
-        batch.titles.push(collect_titles_pod_ep(&podcast_episode).await);
-        batch.ids.push(collect_ids_pod_ep(&podcast_episode).await);
-        batch.subtitles.push(collect_subtitles_pod_ep(&podcast_episode).await);
-        batch.seasons.push(collect_seasons_pod_ep(&podcast_episode).await);
-        batch.episodes.push(collect_episodes_pod_ep(&podcast_episode).await);
-        batch.authors.push(collect_authors_pod_ep(&podcast_episode).await);
-        batch.descs.push(collect_descs_pod_ep(&podcast_episode).await);
-        batch.titles_pod.push(collect_titles_pod(&podcast_episode).await);
-        batch.durations.push(collect_durations_pod_ep(&podcast_episode).await);
-    }
-
-    batch
+async fn fetch_pod_ep(token: String, server_address: String, id_pod: String) -> Result<PodEpisodes> {
+    let podcast = get_pod_ep(&token, server_address, &id_pod).await?;
+    Ok(PodEpisodes {
+        titles: collect_titles_pod_ep(&podcast).await,
+        ids: collect_ids_pod_ep(&podcast).await,
+        subtitles: collect_subtitles_pod_ep(&podcast).await,
+        seasons: collect_seasons_pod_ep(&podcast).await,
+        episodes: collect_episodes_pod_ep(&podcast).await,
+        authors: collect_authors_pod_ep(&podcast).await,
+        descs: collect_descs_pod_ep(&podcast).await,
+        titles_pod: collect_titles_pod(&podcast).await,
+        durations: collect_durations_pod_ep(&podcast).await,
+    })
 }
 
 async fn fetch_podcast_home_data(token: &str, server_address: String, id_selected_lib: &String, newest_first: bool, username: &str) -> Result<PodcastHomeData> {
@@ -1029,15 +969,6 @@ impl App {
     let is_search_active = false;
     let search_query = "  ".to_string();
     // Populated in tui.rs's render_search_book, not here.
-    let all_titles_pod_ep_search: Vec<Vec<String>> = Vec::new();
-    let all_ids_pod_ep_search: Vec<Vec<String>> = Vec::new(); 
-    let all_subtitles_pod_ep_search: Vec<Vec<String>> = Vec::new(); 
-    let all_seasons_pod_ep_search: Vec<Vec<String>> = Vec::new(); 
-    let all_episodes_pod_ep_search: Vec<Vec<String>> = Vec::new(); 
-    let all_authors_pod_ep_search: Vec<Vec<String>> = Vec::new(); 
-    let all_descs_pod_ep_search: Vec<Vec<String>> = Vec::new(); 
-    let all_titles_pod_search: Vec<Vec<String>> = Vec::new(); 
-    let all_durations_pod_ep_search: Vec<Vec<String>> = Vec::new(); 
     let titles_pod_ep_search: Vec<String> = Vec::new();
     let ids_library_pod_search: Vec<String> = Vec::new(); // library because we take index of library
     let subtitles_pod_ep_search: Vec<String> = Vec::new();
@@ -1052,15 +983,6 @@ impl App {
 
 
     // One inner Vec per podcast, e.g. all_titles_pod_ep[i] is podcast i's episode titles.
-    let all_titles_pod_ep: Vec<Vec<String>> = Vec::new();
-    let all_ids_pod_ep: Vec<Vec<String>> = Vec::new();
-    let all_subtitles_pod_ep: Vec<Vec<String>> = Vec::new();
-    let all_seasons_pod_ep: Vec<Vec<String>> = Vec::new();
-    let all_episodes_pod_ep: Vec<Vec<String>> = Vec::new();
-    let all_authors_pod_ep: Vec<Vec<String>> = Vec::new();
-    let all_descs_pod_ep: Vec<Vec<String>> = Vec::new();
-    let all_titles_pod: Vec<Vec<String>> = Vec::new(); // the podcast's own title, not an episode's
-    let all_durations_pod_ep: Vec<Vec<String>> = Vec::new();
     // Flat - one podcast's episode titles, unlike all_titles_pod_ep above.
     let titles_pod_ep: Vec<String> = Vec::new();
     let ids_pod_ep: Vec<String> = Vec::new();
@@ -1073,21 +995,6 @@ impl App {
     let titles_pod: Vec<String> = Vec::new();
     let durations_pod_ep: Vec<String> = Vec::new();
 
-    // Episode lists load in the background (see fetch_all_pod_ep) and are merged by poll_pod_ep_fetch;
-    // until then the arrays are empty and their readers cope.
-    let pod_ep_receiver = if is_podcast {
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        let token = token.clone();
-        let server_address = server_address.clone();
-        let ids_library = ids_library.clone();
-        tokio::spawn(async move {
-            let _ = tx.send(fetch_all_pod_ep(token, server_address, ids_library).await);
-            crate::utils::wake::wake_main_loop();
-        });
-        Some(rx)
-    } else {
-        None
-    };
     // init for `Settings` - order is: the settings you routinely adjust, the
     // Update/Uninstall maintenance action, then About/Account last since Account's
     // own action is destructive (see its own screen) and shouldn't sit in the
@@ -1217,19 +1124,16 @@ impl App {
         search_textarea: ratatui_textarea::TextArea::default(),
         search_query,
         is_podcast,
-        pod_ep_receiver,
-        all_titles_pod_ep,
-        all_ids_pod_ep,
+        pod_ep_cache: std::collections::HashMap::new(),
+        pod_ep_loading: None,
         titles_pod_ep,
         ids_pod_ep,
         episode_filter: None,
         ids_pod_ep_search,
         ids_ep_cnt_list, 
-        all_titles_pod_ep_search,
         titles_pod_ep_search,
         is_from_search_pod,
         ids_library_pod_search,
-        all_ids_pod_ep_search,
         libraries_names,
         libraries_ids,
         media_types,
@@ -1261,13 +1165,6 @@ impl App {
         desc_library,
         duration_library,
         auth_names_library_pod,
-        all_subtitles_pod_ep,
-        all_seasons_pod_ep,
-        all_episodes_pod_ep,
-        all_authors_pod_ep,
-        all_descs_pod_ep,
-        all_titles_pod,
-        all_durations_pod_ep,
         subtitles_pod_ep,
         seasons_pod_ep,
         episodes_pod_ep,
@@ -1282,13 +1179,6 @@ impl App {
         descs_pod_ep_search,
         titles_pod_search,
         durations_pod_ep_search,
-        all_subtitles_pod_ep_search,
-        all_seasons_pod_ep_search,
-        all_episodes_pod_ep_search,
-        all_authors_pod_ep_search,
-        all_descs_pod_ep_search,
-        all_titles_pod_search,
-        all_durations_pod_ep_search,
         auth_names_pod_search_book,
         auth_names_search_book,
         published_year_library_search_book,
@@ -2279,27 +2169,6 @@ pub fn handle_key(&mut self, key: KeyEvent) {
             let ids_search_book = self.ids_search_book.clone();
             let selected_search_book = self.list_state_search_results.selected();
 
-            if self.is_podcast {
-                if let Some(index) = selected_library
-                    && let Some(_id_pod) = ids_library.get(index) {
-                        // `.get` rather than `[index]`: the background fetch this
-                        // depends on (see bug_id 3f729c, poll_pod_ep_fetch) may not
-                        // have delivered yet - if so, this is prep for a screen
-                        // transition that itself already guards on readiness below, so
-                        // there's nothing meaningful to set here yet.
-                        if let Some(ids) = self.all_ids_pod_ep.get(index) {
-                            self.ids_pod_ep = ids.clone();
-                        }
-                    }
-                if let Some(index) = selected_search_book {
-                    // ids_library_pod_search holds the podcast id here, not the episode id.
-                    if let Some(_id_pod) = self.ids_library_pod_search.get(index) {
-                        // `.get`: the search episode lists come from the background fetch and may not be filled yet.
-                        if let Some(ids) = self.all_ids_pod_ep_search.get(index) {
-                            self.ids_pod_ep_search = ids.clone();
-                        }
-                    }}
-            }
             let selected_account = self.list_state_settings_account.selected();
             let selected_settings_library = self.list_state_settings_library.selected();
 
@@ -2478,23 +2347,8 @@ pub fn handle_key(&mut self, key: KeyEvent) {
                 AppView::PodcastAdd => {}
                 AppView::Library => {
                     if self.is_podcast {
-                        if let Some(index) = selected_library {
-                            // The background episode fetch may still be running: stay here and say so rather than open an empty list.
-                            if index >= self.all_ids_pod_ep.len() {
-                                pop_message(2, "Still loading episode lists, try again in a moment...");
-                            } else {
-                                self.titles_pod_ep = self.all_titles_pod_ep[index].clone();
-                                self.subtitles_pod_ep = self.all_subtitles_pod_ep[index].clone();
-                                self.seasons_pod_ep = self.all_seasons_pod_ep[index].clone();
-                                self.episodes_pod_ep = self.all_episodes_pod_ep[index].clone();
-                                self.authors_pod_ep = self.all_authors_pod_ep[index].clone();
-                                self.descs_pod_ep = self.all_descs_pod_ep[index].clone();
-                                self.titles_pod = self.all_titles_pod[index].clone();
-                                self.durations_pod_ep = self.all_durations_pod_ep[index].clone();
-                                self.episode_filter = None;
-                                self.list_state_pod_ep.select(Some(0));
-                                self.view_state = AppView::PodcastEpisode;
-                            }
+                        if let Some(id_pod) = selected_library.and_then(|index| self.ids_library.get(index).cloned()) {
+                            self.open_podcast(id_pod, false);
                         }} else {
 
                             tokio::spawn(async move {
@@ -2528,27 +2382,8 @@ pub fn handle_key(&mut self, key: KeyEvent) {
                 }
                 AppView::SearchBook => {
                     if self.is_podcast {
-                        self.is_from_search_pod = true;
-                        if let Some(index) = selected_search_book {
-                            // `all_ids_pod_ep_search`'s length tracks the background
-                            // pod_ep fetch (bug_id 3f729c), not the search-results list
-                            // `index` is bounded by - see the guard note on
-                            // `all_ids_pod_ep_search.get` above.
-                            if index >= self.all_ids_pod_ep_search.len() {
-                                pop_message(2, "Still loading episode lists, try again in a moment...");
-                            } else {
-                                self.titles_pod_ep_search = self.all_titles_pod_ep_search[index].clone();
-                                self.subtitles_pod_ep_search = self.all_subtitles_pod_ep_search[index].clone();
-                                self.seasons_pod_ep_search = self.all_seasons_pod_ep_search[index].clone();
-                                self.episodes_pod_ep_search = self.all_episodes_pod_ep_search[index].clone();
-                                self.authors_pod_ep_search = self.all_authors_pod_ep_search[index].clone();
-                                self.descs_pod_ep_search = self.all_descs_pod_ep_search[index].clone();
-                                self.titles_pod_search = self.all_titles_pod_search[index].clone();
-                                self.durations_pod_ep_search = self.all_durations_pod_ep_search[index].clone();
-                                self.episode_filter = None;
-                                self.list_state_pod_ep.select(Some(0));
-                                self.view_state = AppView::PodcastEpisode;
-                            }
+                        if let Some(id_pod) = selected_search_book.and_then(|index| self.ids_library_pod_search.get(index).cloned()) {
+                            self.open_podcast(id_pod, true);
                         }} else {
 
                             tokio::spawn(async move {
@@ -3254,32 +3089,92 @@ pub fn poll_update_uninstall_event(&mut self) -> Option<ProgressEvent> {
     self.update_uninstall_receiver.as_mut()?.try_recv().ok()
 }
 
-// Non-blocking check for the background podcast-episode-list fetch spawned in
-// App::new() (see bug_id 3f729c) - called from main.rs's render loop every iteration,
-// same as poll_update_uninstall_event above. Merges the batch into self the moment
-// it's ready; a no-op while still in flight, and a permanent no-op once already
-// consumed (pod_ep_receiver is None either way).
+/// Shows a podcast's episodes, fetching them first if this App hasn't yet.
+fn open_podcast(&mut self, id_pod: String, from_search: bool) {
+    if let Some(episodes) = self.pod_ep_cache.get(&id_pod).cloned() {
+        self.show_podcast_episodes(episodes, from_search);
+        return;
+    }
+    if self.pod_ep_loading.as_ref().is_some_and(|load| load.id == id_pod && load.from_search == from_search) {
+        return;
+    }
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let token = self.token.clone().unwrap_or_default();
+    let server_address = self.server_address.clone();
+    let id = id_pod.clone();
+    tokio::spawn(async move {
+        let _ = tx.send(fetch_pod_ep(token, server_address, id).await);
+        crate::utils::wake::wake_main_loop();
+    });
+    pop_progress(2, "Loading episodes...");
+    self.pod_ep_loading = Some(PodEpLoad { id: id_pod, from_search, rx });
+}
+
+fn show_podcast_episodes(&mut self, episodes: PodEpisodes, from_search: bool) {
+    let PodEpisodes { titles, ids, subtitles, seasons, episodes, authors, descs, titles_pod, durations } = episodes;
+    if from_search {
+        self.titles_pod_ep_search = titles;
+        self.ids_pod_ep_search = ids;
+        self.subtitles_pod_ep_search = subtitles;
+        self.seasons_pod_ep_search = seasons;
+        self.episodes_pod_ep_search = episodes;
+        self.authors_pod_ep_search = authors;
+        self.descs_pod_ep_search = descs;
+        self.titles_pod_search = titles_pod;
+        self.durations_pod_ep_search = durations;
+    } else {
+        self.titles_pod_ep = titles;
+        self.ids_pod_ep = ids;
+        self.subtitles_pod_ep = subtitles;
+        self.seasons_pod_ep = seasons;
+        self.episodes_pod_ep = episodes;
+        self.authors_pod_ep = authors;
+        self.descs_pod_ep = descs;
+        self.titles_pod = titles_pod;
+        self.durations_pod_ep = durations;
+    }
+    self.is_from_search_pod = from_search;
+    self.episode_filter = None;
+    self.list_state_pod_ep.select(Some(0));
+    self.view_state = AppView::PodcastEpisode;
+}
+
+// Whether the show being loaded is still the selected row of the screen it was opened from.
+fn is_still_selected(&self, load: &PodEpLoad) -> bool {
+    let selected = if load.from_search {
+        (self.view_state == AppView::SearchBook)
+            .then(|| self.list_state_search_results.selected().and_then(|i| self.ids_library_pod_search.get(i)))
+            .flatten()
+    } else {
+        (self.view_state == AppView::Library)
+            .then(|| self.selected_library_book_index().and_then(|i| self.ids_library.get(i)))
+            .flatten()
+    };
+    selected == Some(&load.id)
+}
+
+/// Picks up a show's episodes once they arrive, and opens the show if it's still selected.
 pub fn poll_pod_ep_fetch(&mut self) {
-    let Some(rx) = self.pod_ep_receiver.as_mut() else { return };
-    match rx.try_recv() {
-        Ok(batch) => {
-            self.all_titles_pod_ep = batch.titles;
-            self.all_ids_pod_ep = batch.ids;
-            self.all_subtitles_pod_ep = batch.subtitles;
-            self.all_seasons_pod_ep = batch.seasons;
-            self.all_episodes_pod_ep = batch.episodes;
-            self.all_authors_pod_ep = batch.authors;
-            self.all_descs_pod_ep = batch.descs;
-            self.all_titles_pod = batch.titles_pod;
-            self.all_durations_pod_ep = batch.durations;
-            self.pod_ep_receiver = None;
+    let Some(load) = self.pod_ep_loading.as_mut() else { return };
+    let result = match load.rx.try_recv() {
+        Ok(result) => result,
+        Err(tokio::sync::oneshot::error::TryRecvError::Empty) => return,
+        Err(tokio::sync::oneshot::error::TryRecvError::Closed) => Err(Report::msg("the episode fetch stopped")),
+    };
+    let Some(load) = self.pod_ep_loading.take() else { return };
+    clear_message(2);
+    match result {
+        Ok(episodes) => {
+            self.pod_ep_cache.insert(load.id.clone(), episodes.clone());
+            if self.is_still_selected(&load) {
+                self.show_podcast_episodes(episodes, load.from_search);
+            }
         }
-        Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {}
-        Err(tokio::sync::oneshot::error::TryRecvError::Closed) => {
-            // Sender dropped without sending - shouldn't happen (the spawned task
-            // always sends before finishing) but stop polling a receiver that can
-            // never resolve rather than checking it forever.
-            self.pod_ep_receiver = None;
+        Err(e) => {
+            error!("[poll_pod_ep_fetch] Couldn't fetch the episodes of {}: {e}", load.id);
+            if self.is_still_selected(&load) {
+                pop_message(2, "Couldn't load this podcast's episodes - check the server connection and try again.");
+            }
         }
     }
 }
