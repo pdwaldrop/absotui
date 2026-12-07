@@ -680,6 +680,9 @@ impl App {
         match set_backend(backend) {
             Ok(()) => {
                 self.config.player.backend = backend;
+                if let Some(warning) = player.exposure_warning() {
+                    pop_message(3, &warning);
+                }
                 self.player = player;
             }
             Err(e) => {
@@ -1114,6 +1117,10 @@ impl App {
     let keymap_return_view = AppView::Home;
 
     let player = Player::from_config(&config.player);
+    if let Some(warning) = player.exposure_warning() {
+        warn!("[App::new] {}", warning.replace('\n', " "));
+        pop_message(3, &warning);
+    }
 
     // Every list starts with its first row selected.
     let mut list_state_cnt_list = ListState::default();

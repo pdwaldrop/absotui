@@ -20,3 +20,4 @@ pub mod paths;
 pub mod first_run;
 pub mod migrate_dirs;
 pub mod install_method;
+pub mod server_address;

@@ -21,7 +21,7 @@ use crate::utils::pop_up_message::{clear_message, pop_progress, render_status};
 use crate::utils::logs::setup_logs;
 use log::info;
 use crate::db::crud::{update_is_vlc_launched_first_time, get_is_vlc_running, update_is_vlc_running, get_auth_in_progress};
-use crate::player::integrated::player_info::{player_info, playing_item_name};
+use crate::player::integrated::player_info::{player_info, playing_item_name, strip_control_chars};
 use crate::ui::player_tui::render_player;
 use crate::utils::clap::clap;
 use crate::utils::scroll_wheel::{disable_terminal_scroll_wheel, restore_terminal_scroll_wheel};
@@ -129,7 +129,7 @@ async fn main() -> Result<()> {
 
             let window_title = player_info.as_ref()
                 .and_then(|info| info.first())
-                .map(|title| playing_item_name(title).to_string())
+                .map(|title| strip_control_chars(playing_item_name(title)))
                 .unwrap_or_default();
             if last_window_title.as_deref() != Some(window_title.as_str()) {
                 let _ = crossterm::execute!(stdout(), crossterm::terminal::SetTitle(&window_title));

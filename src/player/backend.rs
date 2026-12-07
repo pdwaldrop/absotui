@@ -49,6 +49,25 @@ impl Vlc {
     pub fn endpoint(&self) -> String {
         format!("{}:{}", self.address, self.port)
     }
+
+    /// VLC's control port has no password, so it should only listen on this machine.
+    pub fn exposure_warning(&self) -> Option<String> {
+        use std::net::ToSocketAddrs;
+        let port = self.port.parse::<u16>().ok()?;
+        let reachable_elsewhere = if crate::utils::server_address::is_loopback_host(&self.address) {
+            false
+        } else {
+            let addrs: Vec<_> = (self.address.trim_start_matches('[').trim_end_matches(']'), port)
+                .to_socket_addrs().ok()?.collect();
+            addrs.iter().any(|a| !a.ip().is_loopback())
+        };
+        reachable_elsewhere.then(|| format!(
+            "Warning: VLC's control port {} has no password\n\
+             and other machines can reach it. Set address = \"localhost\" under [player]\n\
+             in config.toml unless you need that.",
+            self.endpoint()
+        ))
+    }
 }
 
 /// What a running player reports in one poll. `position` is `None` until it has a
@@ -80,6 +99,13 @@ impl Player {
                 address: config.address.clone(),
                 port: config.port.to_string(),
             }),
+        }
+    }
+
+    pub fn exposure_warning(&self) -> Option<String> {
+        match self {
+            Self::Vlc(vlc) => vlc.exposure_warning(),
+            Self::Mpv { .. } => None,
         }
     }
 
@@ -204,4 +230,27 @@ fn vlc_seek(stream: &mut TcpStream, target: &str) -> io::Result<()> {
         return writeln!(stream, "play");
     }
     stream.write_all(format!("pause\nseek {target}\nplay\n").as_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vlc(address: &str) -> Player {
+        let config = config::Player { address: address.to_string(), ..config::Player::default() };
+        Player::new(Backend::Vlc, &config)
+    }
+
+    #[test]
+    fn vlc_control_on_another_interface_warns() {
+        for address in ["localhost", "127.0.0.1", "::1", "[::1]"] {
+            assert!(vlc(address).exposure_warning().is_none(), "{address}");
+        }
+        for address in ["0.0.0.0", "192.168.1.20", "::"] {
+            let warning = vlc(address).exposure_warning().expect(address);
+            assert!(warning.contains(address) && warning.lines().all(|l| l.chars().count() <= 80), "{warning}");
+        }
+        assert!(Player::new(Backend::Mpv, &config::Player { address: "0.0.0.0".into(), ..config::Player::default() })
+            .exposure_warning().is_none());
+    }
 }

@@ -2457,3 +2457,27 @@ were not run; real audio playback with this release.
 **Open questions / handoff:** Not on crates.io yet: the cloud container has no crates.io token, and agents never handle it. Paul runs
 `cargo publish --locked` on `main` at 3b3a5e0 (or later) from his own machine. Downgrading to 0.13 after updating loses track of downloads
 and may open VLC's window (the changelog says so). 1.0.0 is next once 0.14.0 has been in use for a while.
+
+### 2026-12-07 — Claude Code (security issues #14, #16, #17; committed locally, not pushed)
+
+**What changed:** Four hardening issues (#14-#17) came in overnight from one reporter. Paul chose to fix #14, #16 and a
+warning for #17 now; #15 (installer trust, sudo relay) is held for after 1.0.
+- #14: the playing title went raw into crossterm's `SetTitle` (an OSC sequence), and episode titles come from third-party
+  feeds, so a BEL/ESC could end the sequence and inject terminal output. `strip_control_chars` (`player_info.rs`) drops
+  Unicode control characters there and in `absotui ctl status` text output. Everything ratatui draws was already safe
+  (its buffer skips control characters); JSON output is escaped by serde.
+- #16: new `src/utils/server_address.rs`. Entering an `http://` address for anything but a loopback host shows an
+  "Unencrypted connection" box on the login screen and on the recovery screen's address editor; Y continues, any other
+  key goes back to the address. Existing saved http logins are not nagged.
+- #17: `Player::exposure_warning` warns (status message for 5 s at startup and on switching to VLC, plus a log line) when
+  VLC's control `address` resolves to anything but loopback. No behavior change, no new config key.
+
+**How it was verified:** `cargo test --locked` 204 passed (3 new: title filtering incl. C1 and `ctl status`, loopback
+detection and the http warning, the VLC warning) and the CI clippy command clean. Live in tmux with a scratch config: the
+http warning appears for `http://192.168.1.50:13378`, `n` returns to the prefilled address, Y moves on to Username, and
+`http://localhost:13378` goes straight through.
+
+**Not verified:** a run against a server (Docker Hub rate-limited the Audiobookshelf image pull), so the VLC startup warning
+and the window title were only unit-tested; the recovery-screen warning was not driven live; macOS.
+
+**Open questions / handoff:** Waiting on Paul's go-ahead to push and on his approval of the replies to #14-#17. #15 stays open.

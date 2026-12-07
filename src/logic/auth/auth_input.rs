@@ -16,6 +16,7 @@ use log::{info, error};
 use tokio::sync::mpsc;
 use crate::utils::exit_app::clean_exit;
 use crate::utils::pop_up_message::render_message_at;
+use crate::utils::server_address::cleartext_warning;
 use crate::db::crud::{get_others, update_login_err, update_auth_in_progress};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -41,6 +42,19 @@ fn probe_auth_methods(server_address: &str) -> Option<AuthMethods> {
     tokio::task::block_in_place(|| {
         tokio::runtime::Handle::current().block_on(fetch_auth_methods(server_address))
     })
+}
+
+fn draw_warning(frame: &mut Frame, title: &str, text: &str) {
+    let area = frame.area();
+    let width = (area.width * 3 / 4).max(20).min(area.width);
+    let height = 9.min(area.height);
+    let rect = Rect { x: (area.width - width) / 2, y: area.height.saturating_sub(height) / 2, width, height };
+    let paragraph = Paragraph::new(text.to_string())
+        .wrap(Wrap { trim: true })
+        .block(Block::default().borders(Borders::ALL).title(title.to_string())
+            .border_style(Style::new().fg(theme::ACCENT_ERROR)));
+    frame.render_widget(ratatui::widgets::Clear, rect);
+    frame.render_widget(paragraph, rect);
 }
 
 fn paste_box() -> TextArea<'static> {
@@ -123,6 +137,9 @@ impl AppLogin {
         // The server offers SSO next to passwords (empty username = SSO) or instead of them.
         let mut sso_offered_alongside_password = false;
         let mut sso_requested = false;
+        // Shown after an http:// address to another machine; Y accepts it, any other key edits it.
+        let mut http_warning: Option<String> = None;
+        let mut http_accepted = false;
 
         loop {
             let error_message_login = match get_others() {
@@ -135,14 +152,40 @@ impl AppLogin {
                     String::new()
                 }};
             term.draw(|f| {
-                f.render_widget(&textareas[current_index], input_area);
+                match &http_warning {
+                    Some(warning) => draw_warning(f, "Unencrypted connection", warning),
+                    None => f.render_widget(&textareas[current_index], input_area),
+                }
                 render_message_at(f.area(), f.buffer_mut(), 6, &error_message_login);
             })?;
 
-            match crossterm::event::read()? {
+            let event = crossterm::event::read()?;
+            if http_warning.is_some() {
+                if let event::Event::Key(KeyEvent { code, .. }) = event {
+                    http_warning = None;
+                    http_accepted = matches!(code, KeyCode::Char('y' | 'Y'));
+                    if !http_accepted {
+                        continue;
+                    }
+                } else {
+                    continue;
+                }
+            }
+            let event = if http_accepted && current_index == 0 {
+                event::Event::Key(KeyEvent::from(KeyCode::Enter))
+            } else {
+                event
+            };
+
+            match event {
                 event::Event::Key(KeyEvent { code: KeyCode::Enter, .. }) => {
                     if current_index == 0 {
                         let server_address = base_url(&textareas[0].lines().join("\n")).to_string();
+                        if !http_accepted && let Some(warning) = cleartext_warning(&server_address) {
+                            http_warning = Some(warning);
+                            continue;
+                        }
+                        info!("[auth_input] Server address accepted (http to a remote host confirmed: {http_accepted})");
                         let methods = probe_auth_methods(&server_address);
                         collected_data.push(server_address);
                         match methods {

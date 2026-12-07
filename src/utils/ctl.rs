@@ -1,7 +1,7 @@
 use clap::{Arg, ArgMatches, Command};
 use serde_json::{json, Value};
 use crate::player::control::{configured_player, default_username, execute, now_playing, NowPlaying, PlaybackCommand};
-use crate::player::integrated::player_info::format_time;
+use crate::player::integrated::player_info::{format_time, strip_control_chars};
 
 pub fn command() -> Command {
     Command::new("ctl")
@@ -109,7 +109,7 @@ fn text_status(now: Option<&NowPlaying>) -> String {
     if now.is_paused {
         line.push_str(" (paused)");
     }
-    line
+    strip_control_chars(&line)
 }
 
 fn json_status(now: Option<&NowPlaying>) -> Value {
@@ -186,6 +186,8 @@ mod tests {
         let paused = NowPlaying { is_paused: true, chapter: None, ..book() };
         assert_eq!(text_status(Some(&paused)), "Moby Dick - Herman Melville [1:06:40 / 22:13:20] (paused)");
         assert_eq!(text_status(None), "Nothing is playing.");
+        let hostile = NowPlaying { title: "Bad\x1b]0;x\x07 Title".into(), chapter: None, ..book() };
+        assert!(!text_status(Some(&hostile)).chars().any(char::is_control));
     }
 
     #[test]

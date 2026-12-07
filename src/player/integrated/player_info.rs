@@ -33,6 +33,12 @@ pub fn playing_item_name(title: &str) -> &str {
     }
 }
 
+// Titles come from third-party feeds; one written raw to the terminal (window title, `ctl status`)
+// could carry escape sequences, so control characters are dropped there.
+pub fn strip_control_chars(name: &str) -> String {
+    name.chars().filter(|c| !c.is_control()).collect()
+}
+
 pub fn player_info(username: &str) -> Vec<String> {
     let mut player_info = Vec::new();
     let is_speed_adjusted_time = get_is_speed_adjusted_time(username) == "1";
@@ -146,6 +152,16 @@ pub fn format_time(seconds: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn control_characters_are_removed_and_printable_text_kept() {
+        assert_eq!(strip_control_chars("Plain title"), "Plain title");
+        assert_eq!(strip_control_chars("Évasion · 日本語 🎧"), "Évasion · 日本語 🎧");
+        assert_eq!(strip_control_chars("a\x07b\x1b]0;pwned\x07c"), "ab]0;pwnedc");
+        assert_eq!(strip_control_chars("x\u{9b}31my\u{9c}z"), "x31myz");
+        assert_eq!(strip_control_chars("tab\tnew\nline\r\x7f"), "tabnewline");
+        assert_eq!(strip_control_chars(""), "");
+    }
 
     #[test]
     fn podcast_title_returns_just_the_show_name() {

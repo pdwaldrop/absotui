@@ -2,6 +2,7 @@ use crate::app::App;
 use crate::db::crud::{select_default_usr, update_server_address};
 use crate::ui::theme;
 use crate::utils::exit_app::clean_exit;
+use crate::utils::server_address::cleartext_warning;
 use color_eyre::eyre::{Report, Result};
 use crossterm::event::{self, Event, KeyCode, KeyEvent};
 use log::error;
@@ -121,6 +122,8 @@ fn render_error_screen(
     allow_cancel: bool,
 ) -> Result<Action> {
     let mut editing_address = false;
+    // An http:// address to another machine waits here for Y before the saved token is sent to it.
+    let mut http_warning: Option<(String, String)> = None;
     let mut textarea = TextArea::from(vec![address.to_string()]);
     textarea.set_block(
         Block::default()
@@ -134,7 +137,19 @@ fn render_error_screen(
         terminal.draw(|frame| {
             let area = frame.area();
 
-            if editing_address {
+            if let Some((_, warning)) = &http_warning {
+                let msg_area = Rect {
+                    x: (area.width / 8).max(1),
+                    y: (area.height / 4).max(1),
+                    width: (area.width * 3 / 4).max(20),
+                    height: (area.height / 2).max(9),
+                };
+                let paragraph = Paragraph::new(warning.clone())
+                    .wrap(Wrap { trim: true })
+                    .block(Block::default().borders(Borders::ALL).title("Unencrypted connection")
+                        .border_style(Style::new().fg(theme::ACCENT_ERROR)));
+                frame.render_widget(paragraph, msg_area);
+            } else if editing_address {
                 let input_area = Rect {
                     x: (area.width / 4).max(1),
                     y: area.height.saturating_sub(3) / 2,
@@ -176,11 +191,21 @@ fn render_error_screen(
         })?;
 
         let ev = event::read()?;
-        if editing_address {
+        if let Some((new_address, _)) = &http_warning {
+            if let Event::Key(KeyEvent { code, .. }) = ev {
+                if matches!(code, KeyCode::Char('y' | 'Y')) {
+                    return Ok(Action::ChangeAddress(new_address.clone()));
+                }
+                http_warning = None;
+            }
+        } else if editing_address {
             match ev {
                 Event::Key(KeyEvent { code: KeyCode::Enter, .. }) => {
                     let new_address = textarea.lines().join("\n");
-                    return Ok(Action::ChangeAddress(new_address));
+                    match cleartext_warning(&new_address) {
+                        Some(warning) => http_warning = Some((new_address, warning.replace("password and login token", "saved login token"))),
+                        None => return Ok(Action::ChangeAddress(new_address)),
+                    }
                 }
                 Event::Key(KeyEvent { code: KeyCode::Esc, .. }) => {
                     editing_address = false;
