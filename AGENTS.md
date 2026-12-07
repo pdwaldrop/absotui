@@ -2481,3 +2481,24 @@ http warning appears for `http://192.168.1.50:13378`, `n` returns to the prefill
 and the window title were only unit-tested; the recovery-screen warning was not driven live; macOS.
 
 **Open questions / handoff:** Waiting on Paul's go-ahead to push and on his approval of the replies to #14-#17. #15 stays open.
+
+### 2026-12-07 — Claude Code (v0.14.1 release: security fixes; AUR draft bumped)
+
+**What changed:** Cut v0.14.1 (patch) at Paul's request for the security fixes already on `main` as 29c19e1: control characters
+filtered from the window title and `ctl status` text (#14), a warning before signing in over plain `http://` to another machine
+(#16), and a warning when VLC's control address is reachable from other machines (#17's warning; the owner-only socket is deferred
+until after 1.0, like #15). The v0.14.0 changelog entry was frozen and a v0.14.1 one added (0a2d834, credits the reporter); the bump
+commit is 14000b8. The AUR draft is at 0.14.1 (only the two tarball checksums changed).
+
+**How it was verified:** `cargo build`, `cargo test --locked` (204 passed) and the CI clippy command clean; CI on 0a2d834 passed on
+ubuntu and macOS. Cut Release and Release succeeded on the first attempt; all 12 assets are on the release, downloaded fresh, and
+every file matches `SHA256SUMS.txt`. The x86_64 binary reports 0.14.1, contains the new entry and the frozen v0.14.0 one, highest
+glibc 2.34. `main`, `stable` and the tag sit on 14000b8, and the four files the installer fetches from `stable` are byte-identical to
+the release assets. The AUR checksums were taken from that `SHA256SUMS.txt` (verified against the downloads); `.SRCINFO` was edited
+by hand (no `makepkg` in the cloud container).
+
+**Not verified:** `makepkg` for the AUR draft; a real `absotui --update` or fresh install; the aarch64 and macOS binaries were not run;
+the VLC warning and window title against a real server (unit-tested only, see the 29c19e1 entry).
+
+**Open questions / handoff:** Not on crates.io yet (0.14.0 isn't either): Paul runs `cargo publish --locked` on `main` at 14000b8 or
+later from his own machine; publishing 0.14.1 is enough, 0.14.0 can be skipped. #14 and #16 closed with a note; #15 and #17 stay open.
