@@ -17,8 +17,7 @@ use crossterm::event::{self, EventStream, KeyCode};
 use futures::StreamExt;
 use ratatui::backend::{Backend, ClearType};
 use std::io::stdout;
-use crate::utils::pop_up_message::{clear_message, pop_message, NEEDS_TERMINAL_CLEAR};
-use std::sync::atomic::Ordering;
+use crate::utils::pop_up_message::{clear_message, pop_progress, render_status};
 use crate::utils::logs::setup_logs;
 use log::info;
 use crate::db::crud::{update_is_vlc_launched_first_time, get_is_vlc_running, update_is_vlc_running, get_auth_in_progress};
@@ -115,6 +114,7 @@ async fn main() -> Result<()> {
 
         #[cfg(target_os = "linux")]
         player::mpris::spawn(app.username.clone());
+        std::thread::spawn(utils::cover_cache::prune_cover_cache);
 
         if previous_run_exited_mid_playback {
             let token = app.token.clone();
@@ -146,12 +146,6 @@ async fn main() -> Result<()> {
                 last_window_title = Some(window_title);
             }
 
-            // A playback task may have printed straight to the terminal: repaint fully right before drawing, so the
-            // screen is never left blank between the clear and the draw.
-            if NEEDS_TERMINAL_CLEAR.swap(false, Ordering::Relaxed) {
-                clear_screen(&mut terminal);
-            }
-
             terminal.draw(|frame| {
                 // Drawn before the player box (below) rather than after - this frame's
                 // `standard_layout` call, part of rendering `app`, sets
@@ -164,6 +158,7 @@ async fn main() -> Result<()> {
                     let area = frame.area();
                     render_player(area, frame.buffer_mut(), player_info, app.username.as_str(), app.last_footer_height);
                 }
+                render_status(frame.area(), frame.buffer_mut());
             })?;
 
             // Keeps the podcast "New & Unfinished" list from going stale without
@@ -272,9 +267,12 @@ async fn main() -> Result<()> {
             }
 
             if app.library_needs_reload {
-                let mut stdout = stdout();
-                let _ = clear_message(&mut stdout, 3);
-                let _ = pop_message(&mut stdout, 3, "Refreshing...");
+                pop_progress(3, "Refreshing...");
+                // The reload below blocks this loop, so show the message now.
+                terminal.draw(|frame| {
+                    frame.render_widget(&mut app, frame.area());
+                    render_status(frame.area(), frame.buffer_mut());
+                })?;
                 // Reload; on failure the recovery screen can cancel back to the current app. It reads the terminal
                 // itself, so the event stream is dropped meanwhile.
                 drop(events);
@@ -287,8 +285,7 @@ async fn main() -> Result<()> {
                     // immediately re-triggering this same reinit next iteration.
                     app.library_needs_reload = false;
                 }
-                let _ = clear_message(&mut stdout, 3);
-                // The status message bypassed ratatui's diff cache, so repaint everything.
+                clear_message(3);
                 clear_screen(&mut terminal);
             }
 

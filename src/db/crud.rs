@@ -6,7 +6,6 @@ use crate::db::database_struct::DownloadedItem;
 use crate::db::database_struct::DownloadedTrack;
 use crate::db::database_struct::DownloadRow;
 use crate::utils::pop_up_message::pop_message;
-use std::io::stdout;
 use log::{info, error};
 use std::cell::RefCell;
 use std::env;
@@ -89,8 +88,7 @@ fn update_user_text_column(value: &str, username: &str, column: &str, log_tag: &
             params![value, username],
         )?;
     } else {
-        let mut stdout = stdout();
-        let _ = pop_message(&mut stdout, 3, err_message);
+        pop_message(3, err_message);
         error!("[{log_tag}] {err_message}");
     }
 
@@ -180,8 +178,7 @@ pub fn update_speed_rate(username: &str, is_speed_rate_up: bool) -> Result<()> {
         )?;
         }
     } else {
-        let mut stdout = stdout();
-        let _ = pop_message(&mut stdout, 3, err_message);
+        pop_message(3, err_message);
         error!("[update_speed_rate] {err_message}");
     }
 
@@ -237,8 +234,7 @@ pub fn update_is_per_item_speed(value: &str, username: &str) -> Result<()> {
             )?;
         }
     } else {
-        let mut stdout = stdout();
-        let _ = pop_message(&mut stdout, 3, err_message);
+        pop_message(3, err_message);
         error!("[update_is_per_item_speed] {err_message}");
     }
 
@@ -290,8 +286,7 @@ pub fn set_item_speed_rate(username: &str, id_item: &str, value: f32) -> Result<
             params![username, id_item, value],
         )?;
     } else {
-        let mut stdout = stdout();
-        let _ = pop_message(&mut stdout, 3, err_message);
+        pop_message(3, err_message);
         error!("[set_item_speed_rate] {err_message}");
     }
 
@@ -322,8 +317,7 @@ pub fn update_item_speed_rate(username: &str, id_item: &str, is_speed_rate_up: b
             )?;
         }
     } else {
-        let mut stdout = stdout();
-        let _ = pop_message(&mut stdout, 3, err_message);
+        pop_message(3, err_message);
         error!("[update_item_speed_rate] {err_message}");
     }
 
@@ -346,8 +340,7 @@ pub fn insert_download(username: &str, id_item: &str, file_path: &str, duration:
         )?;
         mark_downloads_changed();
     } else {
-        let mut stdout = stdout();
-        let _ = pop_message(&mut stdout, 3, err_message);
+        pop_message(3, err_message);
         error!("[insert_download] {err_message}");
     }
 
@@ -438,8 +431,7 @@ pub fn delete_download(username: &str, id_item: &str) -> Result<()> {
         )?;
         mark_downloads_changed();
     } else {
-        let mut stdout = stdout();
-        let _ = pop_message(&mut stdout, 3, err_message);
+        pop_message(3, err_message);
         error!("[delete_download] {err_message}");
     }
 
@@ -500,8 +492,7 @@ pub fn get_listening_session() -> Result<Option<ListeningSession>> {
             return Ok(Some(session));
         }
     } else {
-        let mut stdout = stdout();
-        let _ = pop_message(&mut stdout, 3, err_message);
+        pop_message(3, err_message);
         error!("[get_listening_session] {err_message}");
     }
 
@@ -535,8 +526,7 @@ pub fn insert_listening_session(
             params![id_session, id_item, current_time, duration, id_pod, elapsed_time, title, author, is_playback, chapter, chapters],
         )?;
     } else {
-        let mut stdout = stdout();
-        let _ = pop_message(&mut stdout, 3, err_message);
+        pop_message(3, err_message);
         error!("[insert_listening_session] {err_message}");
     }
 
@@ -561,8 +551,7 @@ pub fn update_pending_seek(value: &str, id_session: &str) -> Result<()> {
             params![value, id_session],
         )?;
     } else {
-        let mut stdout = stdout();
-        let _ = pop_message(&mut stdout, 3, err_message);
+        pop_message(3, err_message);
         error!("[update_pending_seek] {err_message}");
     }
 
@@ -586,8 +575,7 @@ pub fn update_volume_up(id_session: &str) -> Result<()> {
             params![id_session],
         )?;
     } else {
-        let mut stdout = stdout();
-        let _ = pop_message(&mut stdout, 3, err_message);
+        pop_message(3, err_message);
         error!("[update_volume_up] {err_message}");
     }
 
@@ -607,8 +595,7 @@ pub fn update_volume_down(id_session: &str) -> Result<()> {
             params![id_session],
         )?;
     } else {
-        let mut stdout = stdout();
-        let _ = pop_message(&mut stdout, 3, err_message);
+        pop_message(3, err_message);
         error!("[update_volume_down] {err_message}");
     }
 
@@ -627,8 +614,7 @@ pub fn update_is_playback(value: &str, id_session: &str) -> Result<()> {
             params![value, id_session],
         )?;
     } else {
-        let mut stdout = stdout();
-        let _ = pop_message(&mut stdout, 3, err_message);
+        pop_message(3, err_message);
         error!("[update_is_playback] {err_message}");
     }
 
@@ -647,8 +633,7 @@ pub fn update_current_time(value: u32, id_session: &str) -> Result<()> {
             params![value, id_session],
         )?;
     } else {
-        let mut stdout = stdout();
-        let _ = pop_message(&mut stdout, 3, err_message);
+        pop_message(3, err_message);
         error!("[update_current_time] {err_message}");
     }
 
@@ -668,8 +653,7 @@ pub fn update_elapsed_time(value: u32, id_session: &str) -> Result<()> {
             params![value, id_session],
         )?;
     } else {
-        let mut stdout = stdout();
-        let _ = pop_message(&mut stdout, 3, err_message);
+        pop_message(3, err_message);
         error!("[update_elapsed_time] {err_message}");
     }
 
@@ -689,8 +673,7 @@ pub fn update_is_finished(value: &str, id_session: &str) -> Result<()> {
             params![value, id_session],
         )?;
     } else {
-        let mut stdout = stdout();
-        let _ = pop_message(&mut stdout, 3, err_message);
+        pop_message(3, err_message);
         error!("[update_is_finished] {err_message}");
     }
 
@@ -711,13 +694,11 @@ pub fn delete_user(username: &str) -> Result<()> {
         )?;
 
         if rows_deleted > 0 {
-            let mut stdout = stdout();
-            let _ = pop_message(&mut stdout, 3, message.as_str());
+            pop_message(3, message.as_str());
             info!("[delete_user] User deleted.");
         }
     } else {
-        let mut stdout = stdout();
-        let _ = pop_message(&mut stdout, 3, err_message);
+        pop_message(3, err_message);
         error!("[delete user] {err_message}");
     }
 
@@ -737,8 +718,7 @@ pub fn update_is_loop_break(value: &str, username: &str) -> Result<()> {
             params![value, username],
         )?;
     } else {
-        let mut stdout = stdout();
-        let _ = pop_message(&mut stdout, 3, err_message);
+        pop_message(3, err_message);
         error!("[update_is_loop_break] {err_message}");
     }
 
@@ -794,8 +774,7 @@ pub fn update_is_vlc_launched_first_time(value: &str, username: &str) -> Result<
             params![value, username],
         )?;
     } else {
-        let mut stdout = stdout();
-        let _ = pop_message(&mut stdout, 3, err_message);
+        pop_message(3, err_message);
         error!("[is_vlc_launched_first_time] {err_message}");
     }
 
@@ -833,8 +812,7 @@ pub fn update_id_selected_lib(id_selected_lib: &str, username: &str) -> Result<(
         info!("[update_id_selected_lib] The library has been updated");
 
     } else {
-        let mut stdout = stdout();
-        let _ = pop_message(&mut stdout, 3, err_message);
+        pop_message(3, err_message);
         error!("[update_id_selected_lib] {err_message}");
     }
 
@@ -855,8 +833,7 @@ pub fn update_server_address(server_address: &str, username: &str) -> Result<()>
         info!("[update_server_address] The server address has been updated");
 
     } else {
-        let mut stdout = stdout();
-        let _ = pop_message(&mut stdout, 3, err_message);
+        pop_message(3, err_message);
         error!("[update_server_address] {err_message}");
     }
 
@@ -939,8 +916,7 @@ pub fn get_others() -> Result<Option<Others>> {
             return Ok(Some(others));
         }
     } else {
-        let mut stdout = stdout();
-        let _ = pop_message(&mut stdout, 3, err_message);
+        pop_message(3, err_message);
         error!("[get_others] {err_message}");
     }
 
@@ -962,8 +938,7 @@ pub fn update_login_err(value: &str) -> Result<()> {
             params![value],
         )?;
     } else {
-        let mut stdout = stdout();
-        let _ = pop_message(&mut stdout, 3, err_message);
+        pop_message(3, err_message);
         error!("[update_login_err] {err_message}");
     }
 
@@ -991,8 +966,7 @@ pub fn update_auth_in_progress(value: &str) -> Result<()> {
             params![value],
         )?;
     } else {
-        let mut stdout = stdout();
-        let _ = pop_message(&mut stdout, 3, err_message);
+        pop_message(3, err_message);
         error!("[update_auth_in_progress] {err_message}");
     }
 

@@ -1,9 +1,7 @@
 use crate::player::backend::Player;
 use crate::player::session::{PlayerSession, PlaybackStatus, Track, TrackSource};
-use crate::utils::pop_up_message::{clear_message, NEEDS_TERMINAL_CLEAR};
-use std::sync::atomic::Ordering;
+use crate::utils::pop_up_message::clear_message;
 use crate::api::me::update_media_progress::{update_media_progress_pod, update_media_progress2_pod};
-use std::io::stdout;
 use log::info;
 use crate::db::crud::{insert_listening_session, update_is_vlc_running, update_current_time, update_is_finished, update_is_loop_break, get_listening_session, delete_user, update_login_err};
 use crate::api::server::refresh_token::{maybe_refresh_token, RefreshOutcome};
@@ -56,9 +54,7 @@ pub async fn handle_pod_episode_offline(
     };
     let mut session = PlayerSession::launch(player, username.clone(), track).await;
 
-    let mut stdout = stdout();
-    let _ = clear_message(&mut stdout, 3);
-    NEEDS_TERMINAL_CLEAR.store(true, Ordering::Relaxed);
+    clear_message(3);
 
     let _ = update_is_vlc_running("1", username.as_str());
 

@@ -1,12 +1,10 @@
 use crate::player::backend::Player;
 use crate::player::session::{PlayerSession, PlaybackStatus, Track, TrackSource};
-use crate::utils::pop_up_message::{clear_message, pop_message, NEEDS_TERMINAL_CLEAR, PLAYBACK_START_FAILED};
-use std::sync::atomic::Ordering;
+use crate::utils::pop_up_message::{clear_message, pop_message, PLAYBACK_START_FAILED};
 use crate::api::me::update_media_progress::{update_media_progress_book, update_media_progress2_book};
 use crate::api::library_items::play_lib_item_or_pod::{post_start_playback_session_book, AudioTrack, find_track_index};
 use crate::api::sessions::sync_open_session::sync_session;
 use crate::api::sessions::close_open_session::close_session_without_send_prg_data;
-use std::io::stdout;
 use log::{info, error};
 use crate::db::crud::{insert_listening_session, update_is_vlc_running, update_current_time, get_speed_rate, update_elapsed_time, update_is_finished, update_is_loop_break, get_download, get_listening_session, update_pending_seek, update_is_playback, delete_user, update_login_err};
 use crate::api::server::refresh_token::{maybe_refresh_token, RefreshOutcome};
@@ -53,7 +51,7 @@ pub async fn handle_l_book(
                             ).await;
                         } else {
                             error!("[handle_l_book] Failed to start playback session: {e}");
-                            let _ = pop_message(&mut stdout(), 3, PLAYBACK_START_FAILED);
+                            pop_message(3, PLAYBACK_START_FAILED);
                             // Without this, wait_prev_session_finished's poll loop (blocking
                             // every future play attempt until this flips back to "1") never
                             // sees it happen - a single transient failure here (network blip,
@@ -121,9 +119,7 @@ pub async fn handle_l_book(
                     let mut session = PlayerSession::launch(player, username.clone(), book_track(current_track_idx, current_time.saturating_sub(track_base_offset))).await;
 
                     // clear loading message (from app.rs) once the player is up
-                    let mut stdout = stdout();
-                    let _ = clear_message(&mut stdout, 3);
-                    NEEDS_TERMINAL_CLEAR.store(true, Ordering::Relaxed);
+                    clear_message(3);
 
                     // Seeded to a value the first real position is very unlikely to land on
                     // exactly, so the first poll iteration doesn't get misread as "paused" by
@@ -350,9 +346,7 @@ async fn handle_l_book_offline(
 
     let mut session = PlayerSession::launch(player, username.clone(), offline_track(current_track_idx, current_time.saturating_sub(track_base_offset))).await;
 
-    let mut stdout = stdout();
-    let _ = clear_message(&mut stdout, 3);
-    NEEDS_TERMINAL_CLEAR.store(true, Ordering::Relaxed);
+    clear_message(3);
 
     let _ = update_is_vlc_running("1", username.as_str());
 

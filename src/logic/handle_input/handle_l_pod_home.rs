@@ -4,9 +4,7 @@ use crate::api::me::update_media_progress::{update_media_progress_pod, update_me
 use crate::api::library_items::play_lib_item_or_pod::post_start_playback_session_pod;
 use crate::api::sessions::sync_open_session::sync_session;
 use crate::api::sessions::close_open_session::close_session_without_send_prg_data;
-use crate::utils::pop_up_message::{clear_message, pop_message, NEEDS_TERMINAL_CLEAR, PLAYBACK_START_FAILED};
-use std::sync::atomic::Ordering;
-use std::io::stdout;
+use crate::utils::pop_up_message::{clear_message, pop_message, PLAYBACK_START_FAILED};
 use log::{info, error};
 use crate::db::crud::{insert_listening_session, update_is_vlc_running, update_current_time, get_speed_rate, update_elapsed_time, update_is_finished, update_is_loop_break, get_is_podcast_autoplay, get_listening_session, get_download, delete_user, update_login_err};
 use crate::api::server::refresh_token::{maybe_refresh_token, RefreshOutcome};
@@ -78,7 +76,7 @@ pub async fn handle_l_pod_home(
                 ).await;
             } else {
                 error!("[handle_l_pod_home] Failed to start playback session: {e}");
-                let _ = pop_message(&mut stdout(), 3, PLAYBACK_START_FAILED);
+                pop_message(3, PLAYBACK_START_FAILED);
             }
             // Without this, wait_prev_session_finished's poll loop (blocking every
             // future play attempt until this flips back to "1") never sees it happen -
@@ -130,9 +128,7 @@ pub async fn handle_l_pod_home(
             let mut session = PlayerSession::launch(player.clone(), username.clone(), track).await;
 
             // clear loading message (from app.rs) once the player is up
-            let mut stdout = stdout();
-            let _ = clear_message(&mut stdout, 3);
-            NEEDS_TERMINAL_CLEAR.store(true, Ordering::Relaxed);
+            clear_message(3);
 
             // Seeded to a value the first real position is very unlikely to land on
             // exactly, so the first poll iteration doesn't get misread as "paused" by the

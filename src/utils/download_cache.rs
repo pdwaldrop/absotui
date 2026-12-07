@@ -1,13 +1,14 @@
 use std::collections::{HashMap, HashSet};
 use std::env;
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use color_eyre::eyre::{bail, Result};
 use log::{info, error};
 use reqwest::header::{AUTHORIZATION, CONTENT_RANGE, CONTENT_TYPE, RANGE};
 use reqwest::{Client, Response, StatusCode};
+use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
 use crate::api::library_items::play_lib_item_or_pod::{post_start_playback_session_book, post_start_playback_session_pod, AudioTrack};
 use crate::api::sessions::close_open_session::close_session_without_send_prg_data;
@@ -195,11 +196,54 @@ fn remove_stale_partials() {
     let Ok(entries) = std::fs::read_dir(downloads_dir()) else { return };
     for entry in entries.flatten() {
         let path = entry.path();
-        let is_stale = path.extension().is_some_and(|e| e == "part")
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
+        let is_stale = (ext == "part" || ext == "progress")
             && entry.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > STALE_PARTIAL_AGE);
         if is_stale {
+            if ext == "progress" {
+                for track in PartialBook::read(&path).tracks {
+                    let _ = std::fs::remove_file(track.path);
+                }
+            }
             let _ = std::fs::remove_file(path);
         }
+    }
+}
+
+/// The tracks an unfinished book download already has on disk, so a retry fetches only the rest.
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct PartialBook {
+    tracks: Vec<FinishedTrack>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct FinishedTrack {
+    content_url: String,
+    path: PathBuf,
+    bytes: u64,
+}
+
+impl PartialBook {
+    fn path(item_id: &str) -> PathBuf {
+        download_audio_path(item_id, "progress")
+    }
+
+    fn read(path: &Path) -> Self {
+        std::fs::read(path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+    }
+
+    fn write(&self, path: &Path) {
+        if let Ok(json) = serde_json::to_vec(self) {
+            let _ = std::fs::write(path, json);
+        }
+    }
+
+    /// A track finished earlier, if its file is still in the downloads folder with the size it had then.
+    fn finished(&self, content_url: &str) -> Option<(PathBuf, u64)> {
+        let track = self.tracks.iter().find(|t| t.content_url == content_url)?;
+        let in_downloads = track.path.parent() == Some(downloads_dir().as_path());
+        let intact = std::fs::metadata(&track.path).is_ok_and(|m| m.is_file() && m.len() == track.bytes);
+        (in_downloads && intact).then(|| (track.path.clone(), track.bytes))
     }
 }
 
@@ -228,12 +272,24 @@ pub async fn download_book(token: String, item_id: String, title: String, author
 
     // One at a time, same as every other download in this file - a multi-hundred-MB
     // audiobook already saturates the connection without also parallelizing per-file.
+    let partial_path = PartialBook::path(&item_id);
+    let mut partial = PartialBook::read(&partial_path);
     let mut downloaded_tracks = Vec::with_capacity(tracks.len());
     let mut total_bytes: u64 = 0;
     for (idx, track) in tracks.iter().enumerate() {
-        // Per-track filename (item_id_index) - a single-file book still gets exactly
-        // one file, named "{item_id}_0".
-        let (path, bytes) = fetch_audio(&client, &format!("{server_address}{}", track.content_url), &token, &format!("{item_id}_{idx}")).await?;
+        let (path, bytes) = match partial.finished(&track.content_url) {
+            Some(done) => done,
+            None => {
+                // Per-track filename (item_id_index) - a single-file book still gets exactly one file, "{item_id}_0".
+                let (path, bytes) = fetch_audio(&client, &format!("{server_address}{}", track.content_url), &token, &format!("{item_id}_{idx}")).await?;
+                if tracks.len() > 1 {
+                    partial.tracks.retain(|t| t.content_url != track.content_url);
+                    partial.tracks.push(FinishedTrack { content_url: track.content_url.clone(), path: path.clone(), bytes });
+                    partial.write(&partial_path);
+                }
+                (path, bytes)
+            }
+        };
         total_bytes += bytes;
 
         downloaded_tracks.push(DownloadedTrack {
@@ -249,6 +305,7 @@ pub async fn download_book(token: String, item_id: String, title: String, author
     let tracks_json = serde_json::to_string(&downloaded_tracks).unwrap_or_default();
 
     insert_download(&username, &item_id, &file_path, duration, &title, &author, "book", &tracks_json, chapters_json, is_auto)?;
+    let _ = std::fs::remove_file(&partial_path);
     info!("[download_book] downloaded {item_id} ({} file(s), {total_bytes} bytes)", downloaded_tracks.len());
 
     Ok(())

@@ -40,10 +40,9 @@ use ratatui::{
     style::Style,
     widgets::{Block, Borders, ListState},
 };
-use crate::utils::pop_up_message::{pop_message, clear_message};
+use crate::utils::pop_up_message::{pop_message, pop_progress, clear_message};
 use crate::utils::changelog::changelog;
 use crate::utils::encrypt_token::{decrypt_token, encrypt_token, is_legacy_format};
-use std::io::stdout;
 use crate::logic::sync_session::sync_session_from_database::quit_app;
 use crate::logic::sync_session::wait_prev_session_finished::wait_prev_session_finished;
 use crate::player::control::{execute, PlaybackCommand, JUMP_SECONDS};
@@ -650,12 +649,12 @@ impl App {
     fn remove_selected_download(&mut self) {
         let Some(entry) = self.list_state_settings_downloads.selected().and_then(|i| self.downloads_list.get(i)).cloned() else { return };
         if self.is_playing_item(&entry.id_item) {
-            let _ = pop_message(&mut stdout(), 3, STOP_PLAYBACK_FIRST);
+            pop_message(3, STOP_PLAYBACK_FIRST);
             return;
         }
         if let Err(e) = remove_download(&self.username, &entry.id_item) {
             error!("[remove_selected_download] {}: {e}", entry.id_item);
-            let _ = pop_message(&mut stdout(), 3, &format!("Couldn't remove the download: {e}"));
+            pop_message(3, &format!("Couldn't remove the download: {e}"));
         }
         self.reload_downloads_list();
     }
@@ -664,9 +663,8 @@ impl App {
     /// it. Refused while something is playing (the running session belongs to the other
     /// player) or when the chosen program isn't installed.
     fn apply_player_backend(&mut self, backend: Backend) {
-        let mut stdout = stdout();
         if get_is_vlc_running(&self.username) == "1" {
-            let _ = pop_message(&mut stdout, 3, "Stop playback first, then change the player");
+            pop_message(3, "Stop playback first, then change the player");
             return;
         }
         if backend == self.config.player.backend {
@@ -674,7 +672,7 @@ impl App {
         }
         let player = Player::new(backend, &self.config.player);
         if !player.is_installed() {
-            let _ = pop_message(&mut stdout, 3, &format!("{} isn't installed - install it first, then try again", backend.label()));
+            pop_message(3, &format!("{} isn't installed - install it first, then try again", backend.label()));
             return;
         }
         match set_backend(backend) {
@@ -684,7 +682,7 @@ impl App {
             }
             Err(e) => {
                 error!("[apply_player_backend] {e}");
-                let _ = pop_message(&mut stdout, 3, &format!("Couldn't save the player choice: {e}"));
+                pop_message(3, &format!("Couldn't save the player choice: {e}"));
             }
         }
     }
@@ -2023,7 +2021,7 @@ pub fn handle_key(&mut self, key: KeyEvent) {
                     let username = self.username.clone();
                     if is_downloaded(&username, &id) {
                         if self.is_playing_item(&id) {
-                            let _ = pop_message(&mut stdout(), 3, STOP_PLAYBACK_FIRST);
+                            pop_message(3, STOP_PLAYBACK_FIRST);
                         } else {
                             let _ = remove_download(&username, &id);
                         }
@@ -2032,12 +2030,11 @@ pub fn handle_key(&mut self, key: KeyEvent) {
                         let author = self.auth_names_cnt_list.get(i).cloned().unwrap_or_default();
                         let server_address = self.server_address.clone();
                         tokio::spawn(async move {
-                            let mut stdout = stdout();
-                            let _ = pop_message(&mut stdout, 3, "Downloading for offline playback...");
+                            pop_progress(3, "Downloading for offline playback...");
                             if let Err(e) = download_book(token, id.clone(), title, author, username, server_address, false).await {
                                 error!("[handle_key][download_book] {id}: {e}");
                             }
-                            let _ = clear_message(&mut stdout, 3);
+                            clear_message(3);
                         });
                     }
             }
@@ -2049,7 +2046,7 @@ pub fn handle_key(&mut self, key: KeyEvent) {
                     let username = self.username.clone();
                     if is_downloaded(&username, &episode_id) {
                         if self.is_playing_item(&episode_id) {
-                            let _ = pop_message(&mut stdout(), 3, STOP_PLAYBACK_FIRST);
+                            pop_message(3, STOP_PLAYBACK_FIRST);
                         } else {
                             let _ = remove_download(&username, &episode_id);
                         }
@@ -2059,12 +2056,11 @@ pub fn handle_key(&mut self, key: KeyEvent) {
                             let podcast_title = self.titles_pod_cnt_list.get(i).cloned().unwrap_or_default();
                             let server_address = self.server_address.clone();
                             tokio::spawn(async move {
-                                let mut stdout = stdout();
-                                let _ = pop_message(&mut stdout, 3, "Downloading for offline playback...");
+                                pop_progress(3, "Downloading for offline playback...");
                                 if let Err(e) = download_episode(token, podcast_id, episode_id.clone(), title, podcast_title, username, server_address, false).await {
                                     error!("[handle_key][download_episode] {episode_id}: {e}");
                                 }
-                                let _ = clear_message(&mut stdout, 3);
+                                clear_message(3);
                             });
                     }
             }
@@ -2152,8 +2148,7 @@ pub fn handle_key(&mut self, key: KeyEvent) {
         KeyCode::Char('Q') | KeyCode::Esc => {
 
             let message_quit = "Exiting the application and syncing data, please hold on.";
-            let mut stdout = stdout();
-            let _ = pop_message(&mut stdout, 3, message_quit);
+            pop_progress(3, message_quit);
 
             let username = self.username.clone();
             let player = self.player.clone();
@@ -2327,8 +2322,7 @@ pub fn handle_key(&mut self, key: KeyEvent) {
                             // wait_prev_session_finished for what a None return means
                             if let Some(_playback) = wait_prev_session_finished(username.clone()).await {
 
-                            let mut stdout = stdout();
-                            let _ = pop_message(&mut stdout, 3, message);
+                            pop_progress(3, message);
 
                             handle_l_pod_home(
                                 token.as_ref(),
@@ -2355,8 +2349,7 @@ pub fn handle_key(&mut self, key: KeyEvent) {
                             // wait_prev_session_finished for what a None return means
                             if let Some(_playback) = wait_prev_session_finished(username.clone()).await {
 
-                            let mut stdout = stdout();
-                            let _ = pop_message(&mut stdout, 3, message);
+                            pop_progress(3, message);
 
                             handle_l_book(
                                 token.as_ref(),
@@ -2461,8 +2454,7 @@ pub fn handle_key(&mut self, key: KeyEvent) {
                         if let Some(index) = selected_library {
                             // The background episode fetch may still be running: stay here and say so rather than open an empty list.
                             if index >= self.all_ids_pod_ep.len() {
-                                let mut stdout = stdout();
-                                let _ = pop_message(&mut stdout, 2, "Still loading episode lists, try again in a moment...");
+                                pop_message(2, "Still loading episode lists, try again in a moment...");
                             } else {
                                 self.titles_pod_ep = self.all_titles_pod_ep[index].clone();
                                 self.subtitles_pod_ep = self.all_subtitles_pod_ep[index].clone();
@@ -2484,8 +2476,7 @@ pub fn handle_key(&mut self, key: KeyEvent) {
                                 // wait_prev_session_finished for what a None return means
                                 if let Some(_playback) = wait_prev_session_finished(username.clone()).await {
 
-                                let mut stdout = stdout();
-                                let _ = pop_message(&mut stdout, 3, message);
+                                pop_progress(3, message);
 
                                 handle_l_book(
                                     token.as_ref(),
@@ -2516,8 +2507,7 @@ pub fn handle_key(&mut self, key: KeyEvent) {
                             // `index` is bounded by - see the guard note on
                             // `all_ids_pod_ep_search.get` above.
                             if index >= self.all_ids_pod_ep_search.len() {
-                                let mut stdout = stdout();
-                                let _ = pop_message(&mut stdout, 2, "Still loading episode lists, try again in a moment...");
+                                pop_message(2, "Still loading episode lists, try again in a moment...");
                             } else {
                                 self.titles_pod_ep_search = self.all_titles_pod_ep_search[index].clone();
                                 self.subtitles_pod_ep_search = self.all_subtitles_pod_ep_search[index].clone();
@@ -2539,8 +2529,7 @@ pub fn handle_key(&mut self, key: KeyEvent) {
                                 // wait_prev_session_finished for what a None return means
                                 if let Some(_playback) = wait_prev_session_finished(username.clone()).await {
 
-                                let mut stdout = stdout();
-                                let _ = pop_message(&mut stdout, 3, message);
+                                pop_progress(3, message);
 
                                 handle_l_book(
                                     token.as_ref(),
@@ -2571,8 +2560,7 @@ pub fn handle_key(&mut self, key: KeyEvent) {
                                     // wait_prev_session_finished for what a None return means
                                     if let Some(_playback) = wait_prev_session_finished(username.clone()).await {
 
-                                    let mut stdout = stdout();
-                                    let _ = pop_message(&mut stdout, 3, message);
+                                    pop_progress(3, message);
 
                                     handle_l_pod(
                                         token.as_ref(),
@@ -2600,8 +2588,7 @@ pub fn handle_key(&mut self, key: KeyEvent) {
                                     // wait_prev_session_finished for what a None return means
                                     if let Some(_playback) = wait_prev_session_finished(username.clone()).await {
 
-                                    let mut stdout = stdout();
-                                    let _ = pop_message(&mut stdout, 3, message);
+                                    pop_progress(3, message);
 
                                     handle_l_pod(
                                         token.as_ref(),

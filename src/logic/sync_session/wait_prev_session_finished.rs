@@ -1,7 +1,6 @@
 use crate::db::crud::{get_is_vlc_launched_first_time, get_is_loop_break, update_is_loop_break, update_is_vlc_launched_first_time, try_claim_playback_slot};
 use log::info;
-use crate::utils::pop_up_message::{pop_message, clear_message, NEEDS_TERMINAL_CLEAR};
-use std::io::stdout;
+use crate::utils::pop_up_message::{pop_progress, clear_message};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 static PLAYBACK_TASKS: AtomicUsize = AtomicUsize::new(0);
@@ -32,7 +31,6 @@ pub fn owns_playback() -> bool {
 pub async fn wait_prev_session_finished(username: String) -> Option<PlaybackTask> {
 
     let message = "Syncing your last listening session. Please wait...";
-    let mut stdout = stdout();
 
         let is_vlc_first_launch = get_is_vlc_launched_first_time(&username);
         info!("[AppView::Home][is_vlc_first_launch]{is_vlc_first_launch}");
@@ -49,13 +47,12 @@ pub async fn wait_prev_session_finished(username: String) -> Option<PlaybackTask
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(1)).await;
                 info!("[AppView::Home][loop][is_loop_break]");
-                let _ = pop_message(&mut stdout, 3, message);
+                pop_progress(3, message);
             }
 
             if !claimed {
                 info!("[AppView::Home][wait_prev_session_finished] Gave up waiting for the playback slot - it's already owned by another in-flight playback-start attempt");
-                let _ = clear_message(&mut stdout, 3);
-                NEEDS_TERMINAL_CLEAR.store(true, Ordering::Relaxed);
+                clear_message(3);
                 return None;
             }
         } else {
@@ -70,10 +67,9 @@ pub async fn wait_prev_session_finished(username: String) -> Option<PlaybackTask
         let value = get_is_vlc_launched_first_time(username.as_str());
         info!("[AppView::Home][update_is_vlc_first_launch]{value}");
 
-        let _ = clear_message(&mut stdout, 3);
+        clear_message(3);
 
         // Repaint fully: this runs in a spawned task that printed to the terminal directly.
-        NEEDS_TERMINAL_CLEAR.store(true, Ordering::Relaxed);
 
         Some(PlaybackTask::start())
 }

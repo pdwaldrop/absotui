@@ -2,6 +2,7 @@ use std::env;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime};
 use color_eyre::eyre::Result;
 use crate::api::library_items::get_cover::get_cover;
 use crate::api::library_items::get_audio_file_range::get_audio_file_prefix;
@@ -32,6 +33,51 @@ pub fn cover_cache_path(item_id: &str) -> PathBuf {
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
         .collect();
     covers_dir().join(safe_id)
+}
+
+const CACHE_LIMIT_BYTES: u64 = 200 * 1024 * 1024;
+const CACHE_TARGET_BYTES: u64 = 150 * 1024 * 1024;
+const STALE_TEMP_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Keeps the cover cache under its size limit, oldest covers first. Run once at startup, off the UI thread.
+pub fn prune_cover_cache() {
+    prune_dir(&covers_dir(), CACHE_LIMIT_BYTES, CACHE_TARGET_BYTES);
+}
+
+// Once `dir` holds more than `limit` bytes, deletes the least recently written files until it is under `target`.
+// Leftover temporary files from an interrupted write are always removed once a day old.
+fn prune_dir(dir: &Path, limit: u64, target: u64) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let mut files = Vec::new();
+    for entry in entries.flatten() {
+        let Ok(meta) = entry.metadata() else { continue };
+        if !meta.is_file() {
+            continue;
+        }
+        let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+        let path = entry.path();
+        if path.extension().is_some_and(|e| e.to_string_lossy().ends_with("tmp"))
+            && modified.elapsed().is_ok_and(|age| age > STALE_TEMP_AGE) {
+            let _ = std::fs::remove_file(&path);
+            continue;
+        }
+        files.push((modified, meta.len(), path));
+    }
+
+    let mut total: u64 = files.iter().map(|(_, len, _)| len).sum();
+    if total <= limit {
+        return;
+    }
+    files.sort_by_key(|(modified, _, _)| *modified);
+    for (_, len, path) in files {
+        if total <= target {
+            break;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            total -= len;
+        }
+    }
+    log::info!("[prune_cover_cache] cover cache trimmed to {total} bytes");
 }
 
 static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -158,6 +204,30 @@ mod tests {
 
     fn hex_bytes(hex: &str) -> Vec<u8> {
         (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect()
+    }
+
+    #[test]
+    fn pruning_removes_the_oldest_covers_once_over_the_limit() {
+        let dir = scratch_dir("prune");
+        std::fs::create_dir_all(&dir).unwrap();
+        let now = SystemTime::now();
+        for (name, age_secs) in [("old", 300), ("middle", 200), ("new", 100)] {
+            let path = dir.join(name);
+            std::fs::write(&path, [0u8; 100]).unwrap();
+            std::fs::File::options().write(true).open(&path).unwrap().set_modified(now - Duration::from_secs(age_secs)).unwrap();
+        }
+        let leftover = dir.join("new.123-0.tmp");
+        std::fs::write(&leftover, [0u8; 10]).unwrap();
+        std::fs::File::options().write(true).open(&leftover).unwrap().set_modified(now - Duration::from_secs(2 * 24 * 60 * 60)).unwrap();
+
+        prune_dir(&dir, 300, 250);
+        assert!(!leftover.exists(), "a day-old temporary file goes");
+        assert!(dir.join("old").exists() && dir.join("new").exists(), "300 bytes is not over the limit");
+
+        prune_dir(&dir, 250, 150);
+        assert!(!dir.join("old").exists() && !dir.join("middle").exists());
+        assert!(dir.join("new").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

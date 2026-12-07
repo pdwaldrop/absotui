@@ -15,7 +15,7 @@ use crossterm::event::{self, KeyEvent, KeyCode};
 use log::{info, error};
 use tokio::sync::mpsc;
 use crate::utils::exit_app::clean_exit;
-use crate::utils::pop_up_message::pop_message;
+use crate::utils::pop_up_message::render_message_at;
 use crate::db::crud::{get_others, update_login_err, update_auth_in_progress};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -125,12 +125,6 @@ impl AppLogin {
         let mut sso_requested = false;
 
         loop {
-            term.draw(|f| {
-                f.render_widget(&textareas[current_index], input_area);
-            })?;
-
-            // display error message (in any)
-            let mut stdout = std::io::stdout();
             let error_message_login = match get_others() {
                 Ok(Some(value)) => value.login_err,
                 Ok(None) => {
@@ -140,7 +134,10 @@ impl AppLogin {
                     info!("ERROR: Failed to get login error: {e}");
                     String::new()
                 }};
-            let _ = pop_message(&mut stdout, 6, error_message_login.as_str());
+            term.draw(|f| {
+                f.render_widget(&textareas[current_index], input_area);
+                render_message_at(f.area(), f.buffer_mut(), 6, &error_message_login);
+            })?;
 
             match crossterm::event::read()? {
                 event::Event::Key(KeyEvent { code: KeyCode::Enter, .. }) => {
