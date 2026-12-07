@@ -2316,3 +2316,37 @@ passed. CI for 2d959db passed on ubuntu and macOS; the Security audit passed on 
 **Open questions / handoff:** Not released. v0.13.0 is planned after step 2 of the plan (status-message channel,
 multi-track books not re-downloading finished tracks, cover cache cap). Note for future Linux-only code: CI's macOS job is
 the only thing that compiles the non-Linux side.
+
+### 2026-12-06 — Claude Code (step 2 cleanups: status messages, book download resume, cover cache limit; uncommitted)
+
+**What changed:** Paul asked for step 2 of the plan.
+1. *Status messages no longer write to the terminal directly* (`src/utils/pop_up_message.rs`): `pop_message` (shown 5 s),
+   `pop_progress` (until `clear_message`) and `clear_message` only store the message and wake the loop; the main loop draws
+   it last in each frame (`render_status`), and the login screen draws its error inside its own frame
+   (`render_message_at`). `NEEDS_TERMINAL_CLEAR` and the forced full repaints it triggered are gone. The `R` reload draws
+   one frame with "Refreshing..." before it blocks. Before this, messages from background tasks could interleave with a
+   redraw and lingered until something repainted their row; one-off notices (e.g. "Stop playback first...") now go away
+   after 5 s. A side effect: a database error inside `absotui ctl` no longer prints over the caller's output.
+2. *A multi-file book download that fails part-way no longer starts over* (`src/utils/download_cache.rs`): each finished
+   track is recorded in `downloads/<id>.progress` (URL, path, size); a retry reuses tracks whose file is still there with
+   the same size and resumes the cut-off one from its `.part`. The file is removed once the download completes; one left
+   for 3 days is removed with the tracks it lists (same rule as `.part`).
+3. *Cover cache limit* (`src/utils/cover_cache.rs`): at startup a thread trims `covers/` to 150 MB, oldest-written first,
+   once it is over 200 MB, and removes leftover temporary files over a day old. (Paul's cache was 2.4 MB, 113 covers.)
+CLAUDE.md's main-loop paragraph describes the message API.
+
+**How it was verified:** `cargo build`, `cargo test --locked` (187 passed: the old repaint test replaced by three for
+drawing/expiry, plus one for pruning) and the CI clippy command clean. Live, debug build, fake Audiobookshelf with a
+3-track book whose 2nd track is cut off on demand, scratch config, VLC on its own port (Paul's config and player
+untouched): `d` showed "Downloading for offline playback..." on its row and cleared it; with track 2 failing, track 1 was
+kept and recorded; the retry fetched only track 2 (Range from the cut-off byte) and track 3, all three files
+byte-identical to the source, `.progress` gone, the row saved with three tracks. Playing it showed "Loading the media..."
+then the player box intact; `d` while playing showed "Stop playback first..." and it was gone after 5 s; `R` showed
+"Refreshing..."; stop and quit clean. A 210 MB seeded cover cache was trimmed to 150 MB at launch with the 60 oldest files
+removed. The login screen's missing-key error renders as its five lines at the bottom.
+
+**Not verified:** podcasts (episodes are single files, unchanged), mpv, macOS, Paul's real setup, the quit message
+(the app exited before a capture caught it).
+
+**Open questions / handoff:** Not committed - waiting on Paul's go-ahead. With this, v0.13.0 can be cut (needs a
+changelog entry first).
