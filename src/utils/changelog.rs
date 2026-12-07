@@ -1661,8 +1661,7 @@ let changelog_95 = "Changelog Absotui v0.13.0 (07/12/2026) \n\
          \n\
          Enjoy!\n
          ####\n".to_string();
-let changelog_96 = format!(
-    "Changelog Absotui v{VERSION} (07/12/2026) \n\
+let changelog_96 = "Changelog Absotui v0.14.0 (07/12/2026) \n\
          \n\
          The last stop before 1.0: this release settles what 1.0 will keep\n\
          stable (see \"What stays stable\" in the README).\n\
@@ -1697,10 +1696,32 @@ let changelog_96 = format!(
          VLC may open a window. Update again to fix both.\n\
          \n\
          Enjoy!\n
+         ####\n".to_string();
+let changelog_97 = format!(
+    "Changelog Absotui v{VERSION} (07/12/2026) \n\
+         \n\
+         Security fixes. Thanks to jbqubit for reporting them.\n\
+         \n\
+         Fixed:\n\
+         - Control characters in an episode or book title can no longer\n\
+           reach the terminal through the window title (a podcast feed\n\
+           could use them to inject terminal output). absotui ctl status\n\
+           text output is filtered the same way.\n\
+         \n\
+         Changed:\n\
+         - Signing in to a server over plain http:// (anything but this\n\
+           machine) now warns that the password and login travel\n\
+           unencrypted. Press Y to continue, any other key to go back.\n\
+         - A warning is shown when VLC's control address in config.toml\n\
+           is reachable from other machines (anything but 127.0.0.1 or\n\
+           localhost), since that port accepts commands without a password.\n\
+         \n\
+         Enjoy!\n
          ####\n"
 );
 
 
+    changelog.push_str(&changelog_97);
     changelog.push_str(&changelog_96);
     changelog.push_str(&changelog_95);
     changelog.push_str(&changelog_94);
