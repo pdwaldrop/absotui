@@ -2595,3 +2595,20 @@ gist link was removed (the From source section explains `main` vs `stable`). No 
 `SECURITY.md`); every in-page link resolves (pandoc GFM anchors); rendered locally. Not seen on GitHub itself yet.
 
 **Open questions / handoff:** Waiting on Paul's go-ahead to push to `main`. `CONTRIBUTING.md` still links the branching-workflow gist.
+
+### 2026-12-07 — Claude Code (v0.15.2 release: README only; AUR draft bumped; crates.io)
+
+**What changed:** Paul asked for crates.io to show the new README, which only refreshes on a new publish, so v0.15.2 (patch) was cut with
+no app changes: changelog dedae81 (v0.15.1 frozen), bump 203675e. AUR draft at 0.15.2 (only the two tarball checksums changed).
+Published 0.15.2 to crates.io from Paul's laptop through a Remote Control session.
+
+**How it was verified:** `cargo build`, `cargo test --locked` (205 passed) and the CI clippy command clean before the changelog push. Cut
+Release succeeded; `main`, `stable` and the tag sit on 203675e. The Linux builds succeeded; the downloaded x86_64 binary reports 0.15.2. AUR
+checksums are my own hashes of the downloaded release assets (desktop, icon and example config unchanged); `.SRCINFO` edited by hand.
+`cargo publish --dry-run --locked` then `cargo publish --locked` succeeded and `cargo search` lists 0.15.2.
+
+**Not verified:** At the time of writing the macOS release job was still queued waiting for a GitHub runner, so the macOS tarball and
+`SHA256SUMS.txt` were not yet on the release and the AUR checksums could not be compared with it. `makepkg` not run.
+
+**Open questions / handoff:** If the macOS job stays queued, re-run it (`rerun-failed-jobs` once it fails, or cancel and re-run); the
+checksum job runs after it.
