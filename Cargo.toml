@@ -1,6 +1,6 @@
 [package]
 name = "absotui"
-version = "0.12.5"
+version = "0.13.0"
 edition = "2024"
 description = "A fast, keyboard-driven terminal client for Audiobookshelf: audiobooks and podcasts, with progress sync and offline downloads"
 license = "GPL-3.0-only"
