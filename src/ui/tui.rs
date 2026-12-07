@@ -1160,7 +1160,10 @@ impl App {
             } else {
                 let items_number = self.titles_pod_ep_search.len();
                 let render_list_title = format!("Episodes [{items_number} items]");
-                self.render_list(list_area, buf, &render_list_title, &self.titles_pod_ep_search.clone(), |app| &mut app.list_state_pod_ep, None);
+                // Taken out and put back rather than cloned: a show can have thousands of episodes.
+                let titles = std::mem::take(&mut self.titles_pod_ep_search);
+                self.render_list(list_area, buf, &render_list_title, &titles, |app| &mut app.list_state_pod_ep, None);
+                self.titles_pod_ep_search = titles;
                 self.render_info_pod_ep_search(item_area1, buf, &self.list_state_pod_ep.clone() );
                 self.render_desc_pod_ep_search(item_area2, buf, &self.list_state_pod_ep.clone() );
             }
@@ -1175,7 +1178,10 @@ impl App {
             } else {
                 let items_number = self.titles_pod_ep.len();
                 let render_list_title = format!("Episodes [{items_number} items]");
-                self.render_list(list_area, buf, &render_list_title, &self.titles_pod_ep.clone(), |app| &mut app.list_state_pod_ep, None);
+                // Taken out and put back rather than cloned: a show can have thousands of episodes.
+                let titles = std::mem::take(&mut self.titles_pod_ep);
+                self.render_list(list_area, buf, &render_list_title, &titles, |app| &mut app.list_state_pod_ep, None);
+                self.titles_pod_ep = titles;
                 self.render_info_pod_ep(item_area1, buf, &self.list_state_pod_ep.clone() );
                 self.render_desc_pod_ep(item_area2, buf, &self.list_state_pod_ep.clone() );
             }

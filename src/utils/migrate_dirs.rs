@@ -12,13 +12,12 @@ pub fn move_legacy_dirs() {
     if old_downloads.is_dir() {
         let new_downloads = paths::downloads_dir();
         match move_dir_contents(&old_downloads, &new_downloads, false) {
-            Ok(moved) => {
-                log::info!("[migrate_dirs] Moved {moved} downloaded files to {}", new_downloads.display());
-                if let Err(e) = crate::db::crud::rewrite_download_paths(&old_downloads, &new_downloads) {
-                    log::error!("[migrate_dirs] Couldn't update download paths in the database: {e}");
-                }
-            }
-            Err(e) => log::error!("[migrate_dirs] Couldn't move downloads to {}: {e}", new_downloads.display()),
+            Ok(moved) => log::info!("[migrate_dirs] Moved {moved} downloaded files to {}", new_downloads.display()),
+            Err(e) => log::error!("[migrate_dirs] Couldn't move every download to {}: {e}", new_downloads.display()),
+        }
+        // Also after a partial move: only paths whose file now sits in the new folder change.
+        if let Err(e) = crate::db::crud::rewrite_download_paths(&old_downloads, &new_downloads) {
+            log::error!("[migrate_dirs] Couldn't update download paths in the database: {e}");
         }
     }
     let old_covers = config.join("covers");
@@ -65,8 +64,10 @@ fn move_file(source: &Path, target: &Path) -> io::Result<()> {
         return Ok(());
     }
     let partial = target.with_extension("moving");
-    fs::copy(source, &partial)?;
-    fs::rename(&partial, target)?;
+    if let Err(e) = fs::copy(source, &partial).and_then(|_| fs::rename(&partial, target)) {
+        let _ = fs::remove_file(&partial);
+        return Err(e);
+    }
     fs::remove_file(source)
 }
 

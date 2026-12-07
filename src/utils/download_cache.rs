@@ -189,7 +189,9 @@ fn remove_stale_partials() {
         if is_stale {
             if ext == "progress" {
                 for track in PartialBook::read(&path).tracks {
-                    let _ = std::fs::remove_file(track.path);
+                    if let Some(local) = track.local_path() {
+                        let _ = std::fs::remove_file(local);
+                    }
                 }
             }
             let _ = std::fs::remove_file(path);
@@ -210,6 +212,13 @@ struct FinishedTrack {
     bytes: u64,
 }
 
+impl FinishedTrack {
+    // Found by name in today's downloads folder: before 0.14 it was inside the config folder.
+    fn local_path(&self) -> Option<PathBuf> {
+        Some(downloads_dir().join(self.path.file_name()?))
+    }
+}
+
 impl PartialBook {
     fn path(item_id: &str) -> PathBuf {
         download_audio_path(item_id, "progress")
@@ -228,9 +237,9 @@ impl PartialBook {
     /// A track finished earlier, if its file is still in the downloads folder with the size it had then.
     fn finished(&self, content_url: &str) -> Option<(PathBuf, u64)> {
         let track = self.tracks.iter().find(|t| t.content_url == content_url)?;
-        let in_downloads = track.path.parent() == Some(downloads_dir().as_path());
-        let intact = std::fs::metadata(&track.path).is_ok_and(|m| m.is_file() && m.len() == track.bytes);
-        (in_downloads && intact).then(|| (track.path.clone(), track.bytes))
+        let path = track.local_path()?;
+        let intact = std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() == track.bytes);
+        intact.then_some((path, track.bytes))
     }
 }
 
@@ -558,6 +567,15 @@ mod tests {
         let legacy = entry_on_disk(row(&a, vec![]));
         assert_eq!((legacy.bytes, legacy.files, legacy.missing_files), (300, 1, 0));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_finished_track_recorded_before_the_move_is_found_in_todays_folder() {
+        let track = |path: &str| FinishedTrack { content_url: String::new(), path: PathBuf::from(path), bytes: 1 };
+        let old = track("/home/u/.config/absotui/downloads/li_1_0.mp3");
+        assert_eq!(old.local_path(), Some(downloads_dir().join("li_1_0.mp3")));
+        assert_eq!(track("../../../etc/passwd").local_path(), Some(downloads_dir().join("passwd")));
+        assert_eq!(track("/").local_path(), None);
     }
 
     #[test]

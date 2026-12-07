@@ -411,8 +411,10 @@ pub fn rewrite_download_paths(from: &std::path::Path, to: &std::path::Path) -> R
     Ok(())
 }
 
+// Only files already at their new place: after a partial move the rest still live in `from`.
 fn moved_path(path: &str, from: &std::path::Path, to: &std::path::Path) -> Option<String> {
-    std::path::Path::new(path).strip_prefix(from).ok().map(|rest| to.join(rest).to_string_lossy().into_owned())
+    let moved = to.join(std::path::Path::new(path).strip_prefix(from).ok()?);
+    moved.is_file().then(|| moved.to_string_lossy().into_owned())
 }
 
 fn rewrite_download_paths_in(conn: &Connection, from: &std::path::Path, to: &std::path::Path) -> Result<()> {
@@ -1359,18 +1361,32 @@ mod tests {
         let conn = Connection::open(scratch_db("rewrite")).unwrap();
         conn.execute("CREATE TABLE users (username TEXT NOT NULL, is_auto_download TEXT NOT NULL DEFAULT '0')", []).unwrap();
         create_downloads_table(&conn).unwrap();
-        let tracks = r#"[{"local_path":"/c/absotui/downloads/b_0.mp3","duration":1.0,"start_offset":0.0},{"local_path":"/elsewhere/b_1.mp3","duration":1.0,"start_offset":1.0}]"#;
+        let dir = std::env::temp_dir().join(format!("absotui-rewrite-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (from, to) = (dir.join("old"), dir.join("new"));
+        std::fs::create_dir_all(&to).unwrap();
+        for name in ["b_0.mp3", "e.mp3"] {
+            std::fs::write(to.join(name), "").unwrap();
+        }
+        let old = |name: &str| from.join(name).to_string_lossy().into_owned();
+        let new = |name: &str| to.join(name).to_string_lossy().into_owned();
+        // b_2.mp3 failed to move, so it stays where it was.
+        let tracks = serde_json::json!([
+            {"local_path": old("b_0.mp3"), "duration": 1.0, "start_offset": 0.0},
+            {"local_path": "/elsewhere/b_1.mp3", "duration": 1.0, "start_offset": 1.0},
+            {"local_path": old("b_2.mp3"), "duration": 1.0, "start_offset": 2.0},
+        ]).to_string();
         conn.execute(
-            "INSERT INTO downloads (username, id_item, file_path, duration, title, author, kind, tracks) VALUES ('u', 'b', '/c/absotui/downloads/b_0.mp3', '2', 'B', '', 'book', ?1), ('u', 'e', '/c/absotui/downloads/e.mp3', '1', 'E', '', 'podcast', '')",
-            params![tracks],
+            "INSERT INTO downloads (username, id_item, file_path, duration, title, author, kind, tracks) VALUES ('u', 'b', ?1, '3', 'B', '', 'book', ?2), ('u', 'e', ?3, '1', 'E', '', 'podcast', '')",
+            params![old("b_0.mp3"), tracks, old("e.mp3")],
         ).unwrap();
-        let (from, to) = (std::path::Path::new("/c/absotui/downloads"), std::path::Path::new("/d/absotui/downloads"));
-        rewrite_download_paths_in(&conn, from, to).unwrap();
+        rewrite_download_paths_in(&conn, &from, &to).unwrap();
         let rows = downloads_of(&conn, "u").unwrap();
-        assert_eq!(rows[0].item.file_path, "/d/absotui/downloads/b_0.mp3");
-        assert_eq!(rows[0].item.tracks[0].local_path, "/d/absotui/downloads/b_0.mp3");
+        assert_eq!(rows[0].item.file_path, new("b_0.mp3"));
+        assert_eq!(rows[0].item.tracks[0].local_path, new("b_0.mp3"));
         assert_eq!(rows[0].item.tracks[1].local_path, "/elsewhere/b_1.mp3");
-        assert_eq!(rows[1].item.tracks[0].local_path, "/d/absotui/downloads/e.mp3");
+        assert_eq!(rows[0].item.tracks[2].local_path, old("b_2.mp3"));
+        assert_eq!(rows[1].item.tracks[0].local_path, new("e.mp3"));
     }
 
     #[test]
