@@ -1717,8 +1717,7 @@ let changelog_97 = "Changelog Absotui v0.14.1 (07/12/2026) \n\
          \n\
          Enjoy!\n
          ####\n".to_string();
-let changelog_98 = format!(
-    "Changelog Absotui v{VERSION} (07/12/2026) \n\
+let changelog_98 = "Changelog Absotui v0.15.0 (07/12/2026) \n\
          \n\
          Changed:\n\
          - A show's episodes now load when you open it, instead of every\n\
@@ -1735,10 +1734,21 @@ let changelog_98 = format!(
            \"56Years\"; the age is left blank.\n\
          \n\
          Enjoy!\n
+         ####\n".to_string();
+let changelog_99 = format!(
+    "Changelog Absotui v{VERSION} (07/12/2026) \n\
+         \n\
+         Security:\n\
+         - Updated serde_json, the library that reads the server's replies,\n\
+           to 1.0.157 for two published advisories (RUSTSEC-2026-0649 and\n\
+           RUSTSEC-2026-0650). No other changes.\n\
+         \n\
+         Enjoy!\n
          ####\n"
 );
 
 
+    changelog.push_str(&changelog_99);
     changelog.push_str(&changelog_98);
     changelog.push_str(&changelog_97);
     changelog.push_str(&changelog_96);
