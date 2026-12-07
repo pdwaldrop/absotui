@@ -15,3 +15,4 @@ pub mod format_size;
 pub mod http_client;
 pub mod wake;
 pub mod instance_lock;
+pub mod ctl;

@@ -15,7 +15,12 @@ pub fn clap() {
                 .help("Run uninstall script via curl")
                 .action(clap::ArgAction::SetTrue),
         )
+        .subcommand(crate::utils::ctl::command())
         .get_matches();
+
+    if let Some(ctl) = matches.subcommand_matches("ctl") {
+        crate::utils::ctl::run(ctl);
+    }
 
     if matches.get_flag("uninstall") {
         run_hello_absotui("uninstall");

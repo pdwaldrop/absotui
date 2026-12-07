@@ -3,7 +3,7 @@ use crate::db::crud::{get_listening_session, get_speed_rate, get_is_speed_adjust
 use crate::api::libraries::get_library_perso_view_pod::Chapter;
 
 // Speed in effect, for display: per-item if that setting is on (1.0x if not set yet), else the shared rate.
-fn effective_speed_rate(username: &str, id_item: &str) -> f32 {
+pub fn effective_speed_rate(username: &str, id_item: &str) -> f32 {
     if get_is_per_item_speed(username) == "1" {
         return get_item_speed_rate(username, id_item).unwrap_or(1.0);
     }

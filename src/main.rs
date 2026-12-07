@@ -113,6 +113,9 @@ async fn main() -> Result<()> {
             unreachable!("allow_cancel=false never returns Cancel");
         };
 
+        #[cfg(target_os = "linux")]
+        player::mpris::spawn(app.username.clone());
+
         if previous_run_exited_mid_playback {
             let token = app.token.clone();
             let server_address = app.server_address.clone();

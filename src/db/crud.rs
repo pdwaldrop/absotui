@@ -570,7 +570,7 @@ pub fn update_pending_seek(value: &str, id_session: &str) -> Result<()> {
 }
 
 // VLC's own volume is only ever adjusted relatively (volup/voldown - see
-// handle_key_player.rs), never queried, so this is absotui's own tracked value for the
+// player/control.rs), never queried, so this is absotui's own tracked value for the
 // volume indicator - clamped to 0-200 (VLC's typical amplification ceiling, with 100
 // being VLC's own unamplified normal level) rather than VLC's real internal number.
 pub fn update_volume_up(id_session: &str) -> Result<()> {
@@ -1196,7 +1196,7 @@ pub fn init_db() -> Result<()> {
     );
 
     // Migration for databases created before `volume` existed. VLC's own volume is only
-    // ever adjusted relatively (volup/voldown - see handle_key_player.rs), so absotui
+    // ever adjusted relatively (volup/voldown - see player/control.rs), so absotui
     // tracks this itself for the volume indicator rather than querying VLC, resetting to
     // the default (100%, i.e. VLC's own unamplified normal level) each time a new
     // playback session starts.

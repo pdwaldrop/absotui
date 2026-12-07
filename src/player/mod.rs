@@ -4,3 +4,6 @@ pub mod backend;
 pub mod start_player;
 pub mod session;
 pub mod integrated;
+pub mod control;
+#[cfg(target_os = "linux")]
+pub mod mpris;

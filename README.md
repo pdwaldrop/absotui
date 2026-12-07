@@ -44,6 +44,7 @@ Absotui is a minimalist TUI built in Rust, for both audiobooks and podcasts. It 
 - **Stream or listen offline:** download (<kbd>d</kbd>) any book or episode for offline listening. A downloaded copy is used automatically when you have one, and Auto Download can keep your current listens downloaded for you. Settings > Downloads lists everything you've downloaded, with sizes, and removes what you no longer need
 - **Cover art in your terminal:** book and episode artwork shown inline (Kitty/Ghostty/Sixel/iTerm2 terminals)
 - **Chapter navigation:** browse a book's chapter list inline in Continue Listening, with progress for each chapter
+- **Control it from outside:** media keys, headset buttons and status bars work through MPRIS on Linux, and `absotui ctl` drives playback from keybinds and scripts. See [Controlling playback from outside Absotui](#%EF%B8%8F-controlling-playback-from-outside-absotui)
 - **Desktop integration:** a custom app icon, a taskbar/dock icon on supported terminals, and a window title showing what's playing
 - **Uses your terminal's colors:** follows your terminal color scheme/theme
 - **In-app updates:** Settings > Update / Uninstall runs the install flow without leaving the app
@@ -190,6 +191,35 @@ Don't use `*` (allow any address) for this. It works, but it lets any address re
 Running over SSH, or on a machine without a browser? Same idea: Absotui shows the sign-in link. Open it in any browser, then paste the address the browser ends up on.
 
 This uses the same OpenID support as the Audiobookshelf mobile app, so it needs a reasonably recent server.
+
+### 🎛️ Controlling playback from outside Absotui
+
+While Absotui is playing something, you don't have to switch to its window to control it.
+
+**Media keys and status bars (Linux):** Absotui shows up as an MPRIS player while it's playing, so media keys, Bluetooth headset buttons, `playerctl` and the media widgets in desktop shells and bars (Waybar's `mpris` module, for example) can pause, resume, seek and skip chapters. Next and previous jump between chapters.
+
+**From the command line:** `absotui ctl` sends a command to the running app:
+
+```bash
+absotui ctl play-pause      # also: play, pause, stop
+absotui ctl seek 30         # forward 30 s; seek -10 goes back
+absotui ctl next-chapter    # also: prev-chapter
+absotui ctl speed-up        # also: speed-down, volume-up, volume-down
+absotui ctl status          # what's playing; --format json or --format waybar
+```
+
+It works with either player. For example, a Waybar module:
+
+```json
+"custom/absotui": {
+    "exec": "absotui ctl status --format waybar",
+    "return-type": "json",
+    "interval": 2,
+    "on-click": "absotui ctl play-pause"
+}
+```
+
+The module hides itself when nothing is playing, and its `class` is `playing` or `paused` for styling.
 
 ---
 

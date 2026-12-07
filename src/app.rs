@@ -46,7 +46,7 @@ use crate::utils::encrypt_token::{decrypt_token, encrypt_token, is_legacy_format
 use std::io::stdout;
 use crate::logic::sync_session::sync_session_from_database::quit_app;
 use crate::logic::sync_session::wait_prev_session_finished::wait_prev_session_finished;
-use crate::player::integrated::handle_key_player::handle_key_player;
+use crate::player::control::{execute, PlaybackCommand, JUMP_SECONDS};
 use crate::utils::check_update::check_update;
 use crate::logic::update_uninstall::{self, Action, ProgressEvent};
 use ratatui_textarea::TextArea;
@@ -1857,51 +1857,51 @@ pub fn handle_key(&mut self, key: KeyEvent) {
         // PLAYER //
         // toggle playback/pause
         KeyCode::Char(' ') => {
-            let _ = handle_key_player(" ", &self.player, self.username.as_str());
+            let _ = execute(PlaybackCommand::TogglePause, &self.player, self.username.as_str());
         }
         // jump forward
         KeyCode::Char('p') => {
-            let _ = handle_key_player("p", &self.player, self.username.as_str());
+            let _ = execute(PlaybackCommand::Seek(JUMP_SECONDS), &self.player, self.username.as_str());
         }
 
         // jump backward
         KeyCode::Char('u') => {
-            let _ = handle_key_player("u", &self.player, self.username.as_str());
+            let _ = execute(PlaybackCommand::Seek(-JUMP_SECONDS), &self.player, self.username.as_str());
         }
 
         // next chapter
         KeyCode::Char('P') => {
-            let _  = handle_key_player("P", &self.player, self.username.as_str());
+            let _ = execute(PlaybackCommand::NextChapter, &self.player, self.username.as_str());
         }
 
         // previous chapter
         KeyCode::Char('U') => {
-            let _ = handle_key_player("U", &self.player, self.username.as_str());
+            let _ = execute(PlaybackCommand::PreviousChapter, &self.player, self.username.as_str());
         }
 
         // speed rate up
         KeyCode::Char('O') => {
-            let _ = handle_key_player("O", &self.player, self.username.as_str()); 
+            let _ = execute(PlaybackCommand::SpeedUp, &self.player, self.username.as_str());
         }
 
         // speed rate down
         KeyCode::Char('I') => {
-            let _ = handle_key_player("I", &self.player, self.username.as_str()); 
+            let _ = execute(PlaybackCommand::SpeedDown, &self.player, self.username.as_str());
         }
 
         // volume up
         KeyCode::Char('o') => {
-            let _ = handle_key_player("o", &self.player, self.username.as_str()); 
+            let _ = execute(PlaybackCommand::VolumeUp, &self.player, self.username.as_str());
         }
 
         // volume down
         KeyCode::Char('i') => {
-            let _ = handle_key_player("i", &self.player, self.username.as_str()); 
+            let _ = execute(PlaybackCommand::VolumeDown, &self.player, self.username.as_str());
         }
 
         // stop playback (shuts down VLC - not the app, see Q/Esc for that)
         KeyCode::Char('X') => {
-            let _ = handle_key_player("stop", &self.player, self.username.as_str());
+            let _ = execute(PlaybackCommand::Stop, &self.player, self.username.as_str());
         }
 
         // show key bindings
