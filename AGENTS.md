@@ -54,6 +54,8 @@ doesn't have to rediscover it.
   pushed as part of cutting the release - no separate go-ahead needed. Steps are in CLAUDE.md's release section.
 - 2026-11-27 (Paul): Every release is also published to crates.io (`cargo publish` after the bump commit), as part of
   cutting the release - no separate go-ahead needed. The token is Paul's own (`cargo login`). Steps in CLAUDE.md's release section.
+- 2026-12-07 (Paul): macOS is supported best-effort - built and unit-tested in CI, never run on real Mac hardware before a
+  release (Paul has none). The README says so; the 1.0 promises cover Linux fully and macOS best-effort.
 
 ## Dialog
 
@@ -2421,3 +2423,13 @@ across file systems (the copy fallback); a running 0.13 copy at the moment 0.14 
 **Open questions / handoff:** Committed on `claude/project-thread-pg428u`, not pushed - waiting on Paul's go-ahead. No changelog
 entry or version bump (release work). Downgrading after an update: 0.13 reads `cvlc = true` as not "1" and would open VLC's window,
 and it looks for downloads in the old folder. Still open from the review: one real macOS run, or calling macOS best-effort.
+
+### 2026-12-07 — Claude Code (macOS labelled best-effort)
+
+**What changed:** Paul has no Mac hardware, so macOS is now labelled best-effort in the README (platform badge, Installation
+intro, "What stays stable"). Recorded as a standing decision. Committed locally on `claude/project-thread-pg428u` with the
+0.14.0 work, still not pushed.
+
+**How it was verified:** README text only. The new badge URL could not be fetched from the cloud container (proxy), so its rendering is unchecked; it uses the same shields.io static-badge format as before.
+
+**Open questions / handoff:** none new.

@@ -5,7 +5,7 @@
 [![Security audit](https://github.com/pdwaldrop/absotui/actions/workflows/audit.yml/badge.svg)](https://github.com/pdwaldrop/absotui/actions/workflows/audit.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-CE422B?style=flat&logo=rust&logoColor=white)](https://www.rust-lang.org/)
-![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-informational)
+![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20(best--effort)-informational)
 [![Awesome Ratatui](https://img.shields.io/badge/Awesome-Ratatui-e43716?style=flat&logo=rust&logoColor=white)](https://github.com/ratatui/awesome-ratatui)
 
 <h1 align="center">
@@ -62,7 +62,7 @@ Actively developed, single-maintainer project. Absotui reads your library and sy
 
 ## 🚀 Installation
 
-Absotui runs on Linux and macOS. On Windows, install it inside [WSL 2](https://learn.microsoft.com/windows/wsl/install) with any of the Linux methods below; WSL 2 plays audio through WSLg.
+Absotui runs on Linux and macOS. Linux is the main platform; macOS support is best-effort, since it's built and unit-tested on every change but never tried on real Mac hardware before a release. Reports from Mac users are very welcome. On Windows, install it inside [WSL 2](https://learn.microsoft.com/windows/wsl/install) with any of the Linux methods below; WSL 2 plays audio through WSLg.
 
 ### ⚡ Easy installation (install script)
 
@@ -225,7 +225,7 @@ From 1.0 on, these only change in a new major version (2.0), and anything else i
 - **File locations:** the folders listed under [Files installed](#files-installed).
 - **Keys:** the keys listed on the in-app Keymap screen (<kbd>?</kbd>). New keys may be added.
 
-The look of the screens, log messages and the database layout can change in any release.
+The look of the screens, log messages and the database layout can change in any release. These promises cover Linux fully and macOS on a best-effort basis.
 
 ---
 
