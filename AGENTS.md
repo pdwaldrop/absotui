@@ -2564,3 +2564,19 @@ from that `SHA256SUMS.txt`; `.SRCINFO` edited by hand (no `makepkg` in the cloud
 
 **Open questions / handoff:** crates.io publishing goes through a Remote Control session on Paul's laptop (`~/Projects/absotui`, `cargo
 publish --locked`); his token is stored there again.
+
+### 2026-12-07 — Claude Code (weekly audit failing: serde_json; v0.15.1 release)
+
+**What changed:** The scheduled Security audit failed on two new advisories against `serde_json` 1.0.154, RUSTSEC-2026-0649
+(deserializing `RawValue` from a map skips validation) and RUSTSEC-2026-0650 (stack overflow parsing deeply nested input). 147e0f8
+updates it to 1.0.157 and the yanked `pin-project-lite` 0.2.17 to 0.2.19 (lockfile only). At Paul's request this went out as v0.15.1
+(patch): changelog 0cdb4cf (v0.15.0 frozen), bump bda3987. AUR draft at 0.15.1 (only the two tarball checksums changed).
+
+**How it was verified:** `cargo audit` (0.23.0) exits 0 locally, with only the known `chrono` unmaintained warning; `cargo build`, `cargo
+test --locked` (205 passed) and the CI clippy command clean. On GitHub the audit and CI passed for 0cdb4cf on ubuntu and macOS. Cut Release
+and Release succeeded; all 12 assets present and matching `SHA256SUMS.txt`; the x86_64 binary reports 0.15.1, contains the frozen v0.15.0
+entry, glibc 2.34; `main`, `stable` and the tag on bda3987; the four installer files served from `stable` match the release.
+
+**Not verified:** `makepkg` (hand-edited `.SRCINFO`); aarch64 and macOS binaries not run.
+
+**Open questions / handoff:** crates.io publish runs from Paul's laptop through a Remote Control session, as for 0.15.0.
