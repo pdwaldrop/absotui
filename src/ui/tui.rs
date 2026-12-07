@@ -1105,11 +1105,40 @@ impl App {
         }
     }
 
+    /// The episode list narrowed by `/`. The info panels get the episode's real index.
+    fn render_filtered_episodes(&mut self, main_area: Rect, list_area: Rect, info_area: Rect, desc_area: Rect, buf: &mut Buffer, query: &str, rows: &[usize]) {
+        if rows.is_empty() {
+            Paragraph::new(format!("No episodes match \"{query}\".\nPress Esc to show them all."))
+                .centered()
+                .block(Block::new().borders(Borders::TOP).border_style(Style::new().fg(Color::DarkGray)))
+                .render(main_area, buf);
+            return;
+        }
+        let all_titles = if self.is_from_search_pod { &self.titles_pod_ep_search } else { &self.titles_pod_ep };
+        let titles: Vec<String> = rows.iter().filter_map(|&i| all_titles.get(i).cloned()).collect();
+        let title = format!("Episodes matching \"{query}\" [{} of {}]", titles.len(), all_titles.len());
+        self.render_list(list_area, buf, &title, &titles, |app| &mut app.list_state_pod_ep, None);
+        let mut state = self.list_state_pod_ep;
+        state.select(self.selected_episode());
+        if self.is_from_search_pod {
+            self.render_info_pod_ep_search(info_area, buf, &state);
+            self.render_desc_pod_ep_search(desc_area, buf, &state);
+        } else {
+            self.render_info_pod_ep(info_area, buf, &state);
+            self.render_desc_pod_ep(desc_area, buf, &state);
+        }
+    }
+
     /// `AppView::PodcastEpisode`
     fn render_pod_ep(&mut self, area: Rect, buf: &mut Buffer) {
         let mut hints = vec![("h", "Back"), ("l/→", "Play"), ("/", "Search")];
+        if self.episode_filter.is_some() {
+            hints.push(("Esc", "Clear search"));
+        }
         hints.push(Self::FOOTER_SCROLL_DESC);
-        hints.extend(Self::footer_trailer("Home", true));
+        let filtered = self.episode_filter.is_some();
+        // While a search is on, Esc clears it instead of quitting.
+        hints.extend(Self::footer_trailer("Home", true).into_iter().map(|(key, what)| if filtered && key == "Q/Esc" { ("Q", what) } else { (key, what) }));
         let text_render_footer = theme::footer_text(&hints);
 
         let [header_area, main_area, _player_area, _refresh_area, footer_area] = self.standard_layout(area, &text_render_footer);
@@ -1121,7 +1150,9 @@ impl App {
         let no_episodes_message = "No episodes found for this podcast.\nPress 'h' to go back.";
 
         if self.is_from_search_pod {
-            if self.titles_pod_ep_search.is_empty() {
+            if let Some((query, rows)) = self.episode_filter.clone() {
+                self.render_filtered_episodes(main_area, list_area, item_area1, item_area2, buf, &query, &rows);
+            } else if self.titles_pod_ep_search.is_empty() {
                 Paragraph::new(no_episodes_message)
                     .centered()
                     .block(Block::new().borders(Borders::TOP).border_style(Style::new().fg(Color::DarkGray)))
@@ -1134,7 +1165,9 @@ impl App {
                 self.render_desc_pod_ep_search(item_area2, buf, &self.list_state_pod_ep.clone() );
             }
         } else {
-            if self.titles_pod_ep.is_empty() {
+            if let Some((query, rows)) = self.episode_filter.clone() {
+                self.render_filtered_episodes(main_area, list_area, item_area1, item_area2, buf, &query, &rows);
+            } else if self.titles_pod_ep.is_empty() {
                 Paragraph::new(no_episodes_message)
                     .centered()
                     .block(Block::new().borders(Borders::TOP).border_style(Style::new().fg(Color::DarkGray)))
@@ -1442,8 +1475,8 @@ impl App {
                 hints
             }
             AppView::PodcastEpisode => {
-                let mut hints = vec![("h", "Back"), ("l/→ Enter", "Play selected episode")];
-                hints.extend(globals);
+                let mut hints = vec![("h", "Back"), ("l/→ Enter", "Play selected episode"), ("Esc", "Clear the episode search")];
+                hints.extend(globals.into_iter().map(|(key, what)| if key == "/" { (key, "Search this show's episodes") } else { (key, what) }));
                 hints.extend(Self::footer_trailer("Home", true));
                 hints
             }

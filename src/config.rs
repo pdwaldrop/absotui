@@ -1,7 +1,6 @@
 use config::{Config as ConfigLib, File};
 use serde::Deserialize;
 use color_eyre::eyre::{Result, Report};
-use std::env;
 use std::path::PathBuf;
 use crate::player::backend::Backend;
 
@@ -28,14 +27,22 @@ impl Auth {
     }
 }
 
+/// Every key is optional. `cvlc`, `cvlc_term` and `port` were strings ("1", "0", "1234") before
+/// 0.14; the `config` crate still converts those, so old files keep working.
 #[derive(Debug, Deserialize)]
+#[serde(default)]
 pub struct Player {
-    #[serde(default)]
     pub backend: Backend,
-    pub cvlc: String,
-    pub cvlc_term: String,
+    pub cvlc: bool,
+    pub cvlc_term: bool,
     pub address: String,
-    pub port: String,
+    pub port: u16,
+}
+
+impl Default for Player {
+    fn default() -> Self {
+        Player { backend: Backend::Vlc, cvlc: true, cvlc_term: false, address: "localhost".to_string(), port: 1234 }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -58,19 +65,7 @@ fn default_auto_download_count() -> usize {
 }
 
 fn config_path() -> PathBuf {
-    let config_home_path = env::var("XDG_CONFIG_HOME").map_or_else(|_| {
-            let mut path = dirs::home_dir().expect("Unable to find the user's home directory");
-
-            if cfg!(target_os = "macos") {
-                path.push("Library/Preferences");
-            } else {
-                path.push(".config");
-            }
-
-            path
-        }, PathBuf::from);
-
-    config_home_path.join("absotui/config.toml")
+    crate::utils::paths::config_dir().join("config.toml")
 }
 
 /// Rewrites the `backend` line under `[player]` (adding it if the file predates it),
@@ -122,6 +117,15 @@ pub fn set_backend(backend: Backend) -> Result<()> {
     Ok(())
 }
 
+/// A missing section means all defaults; a section with a bad value is still an error.
+fn optional_section<T: serde::de::DeserializeOwned + Default>(config: &ConfigLib, key: &str) -> Result<T> {
+    match config.get(key) {
+        Ok(value) => Ok(value),
+        Err(config::ConfigError::NotFound(_)) => Ok(T::default()),
+        Err(e) => Err(Report::new(e)),
+    }
+}
+
 /// load config from `config.toml` file
 pub fn load_config() -> Result<ConfigFile> {
     let config_path = config_path();
@@ -132,10 +136,9 @@ pub fn load_config() -> Result<ConfigFile> {
         .build()
         .map_err(|e| Report::new(e))?;
 
-    let player: Player = config.get("player")
-        .map_err(|e| Report::new(e))?;
-    let downloads: Downloads = config.get("downloads").unwrap_or_default();
-    let auth: Auth = config.get("auth").unwrap_or_default();
+    let player: Player = optional_section(&config, "player")?;
+    let downloads: Downloads = optional_section(&config, "downloads")?;
+    let auth: Auth = optional_section(&config, "auth")?;
 
     Ok(ConfigFile { player, downloads, auth })
 }
@@ -203,6 +206,39 @@ mod tests {
     fn with_backend_ignores_a_commented_out_line() {
         let after = with_backend("[player]\n# backend = \"vlc\"\ncvlc = \"1\"\n", Backend::Mpv);
         assert_eq!(after, "[player]\nbackend = \"mpv\"\n# backend = \"vlc\"\ncvlc = \"1\"\n");
+    }
+
+    #[test]
+    fn pre_014_string_values_still_read() {
+        let player: Player = parse("[player]\ncvlc = \"0\"\ncvlc_term = \"1\"\naddress = \"localhost\"\nport = \"4321\"\n").get("player").unwrap();
+        assert!(!player.cvlc && player.cvlc_term);
+        assert_eq!(player.port, 4321);
+    }
+
+    #[test]
+    fn booleans_and_numbers_read() {
+        let player: Player = parse("[player]\ncvlc = false\ncvlc_term = true\nport = 4321\n").get("player").unwrap();
+        assert!(!player.cvlc && player.cvlc_term);
+        assert_eq!((player.port, player.address.as_str()), (4321, "localhost"));
+    }
+
+    #[test]
+    fn an_empty_config_is_all_defaults() {
+        let config = parse("");
+        let player: Player = optional_section(&config, "player").unwrap();
+        let downloads: Downloads = optional_section(&config, "downloads").unwrap();
+        assert_eq!(player.backend, Backend::Vlc);
+        assert!(player.cvlc && !player.cvlc_term);
+        assert_eq!((player.address.as_str(), player.port), ("localhost", 1234));
+        assert_eq!(downloads.auto_download_count, 5);
+    }
+
+    #[test]
+    fn a_bad_value_is_still_an_error() {
+        let config = parse("[player]\nbackend = \"winamp\"\n");
+        assert!(optional_section::<Player>(&config, "player").is_err());
+        let config = parse("[player]\nport = \"not a port\"\n");
+        assert!(optional_section::<Player>(&config, "player").is_err());
     }
 
     #[test]

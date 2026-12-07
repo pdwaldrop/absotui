@@ -291,6 +291,8 @@ pub struct App {
     pub all_durations_pod_ep: Vec<Vec<String>>,
     pub titles_pod_ep: Vec<String>,
     pub ids_pod_ep: Vec<String>,
+    // `/` in an episode list: the query and the matching episodes' indices in that show's lists.
+    pub episode_filter: Option<(String, Vec<usize>)>,
     pub ids_pod_ep_search: Vec<String>,
     pub subtitles_pod_ep: Vec<String>,
     pub seasons_pod_ep: Vec<String>,
@@ -1213,6 +1215,7 @@ impl App {
         all_ids_pod_ep,
         titles_pod_ep,
         ids_pod_ep,
+        episode_filter: None,
         ids_pod_ep_search,
         ids_ep_cnt_list, 
         all_titles_pod_ep_search,
@@ -1520,9 +1523,14 @@ pub fn handle_key(&mut self, key: KeyEvent) {
         match key.code {
             KeyCode::Enter => {
                 self.is_search_active = false;
-                self.search_query = self.search_textarea.lines().join("\n");
-                self.view_state = AppView::SearchBook;
-                self.list_state_search_results.select(Some(0));
+                let query = self.search_textarea.lines().join("\n");
+                if self.view_state == AppView::PodcastEpisode {
+                    self.apply_episode_filter(query.trim());
+                } else {
+                    self.search_query = query;
+                    self.view_state = AppView::SearchBook;
+                    self.list_state_search_results.select(Some(0));
+                }
             }
             KeyCode::Esc => {
                 self.is_search_active = false;
@@ -2145,6 +2153,10 @@ pub fn handle_key(&mut self, key: KeyEvent) {
             self.view_state = AppView::Keymap;
         }
 
+        KeyCode::Esc if self.view_state == AppView::PodcastEpisode && self.episode_filter.is_some() => {
+            self.episode_filter = None;
+            self.list_state_pod_ep.select(Some(0));
+        }
         KeyCode::Char('Q') | KeyCode::Esc => {
 
             let message_quit = "Exiting the application and syncing data, please hold on.";
@@ -2198,6 +2210,7 @@ pub fn handle_key(&mut self, key: KeyEvent) {
                 AppView::SettingsPlayer => {self.view_state = AppView::Settings}
                 AppView::Settings => {self.view_state = AppView::Home}
                 AppView::PodcastEpisode => {
+                    self.episode_filter = None;
                     if self.is_from_search_pod {
                         self.view_state = AppView::SearchBook;
                     } else {
@@ -2299,7 +2312,7 @@ pub fn handle_key(&mut self, key: KeyEvent) {
                 AppView::SearchBook if !self.is_podcast => !is_row(selected_search_book, ids_search_book.len()),
                 AppView::PodcastEpisode => {
                     let episodes = if self.is_from_search_pod { &self.ids_pod_ep_search } else { &self.ids_pod_ep };
-                    !is_row(self.list_state_pod_ep.selected(), episodes.len())
+                    !is_row(self.selected_episode(), episodes.len())
                 }
                 _ => false,
             };
@@ -2395,10 +2408,17 @@ pub fn handle_key(&mut self, key: KeyEvent) {
                     }
                 }
                 AppView::SettingsUpdateUninstall => {
-                    match self.list_state_settings_update_uninstall.selected() {
-                        Some(0) => self.update_uninstall_stage = UpdateUninstallStage::Confirm(Action::Update),
-                        Some(1) => self.update_uninstall_stage = UpdateUninstallStage::Confirm(Action::Uninstall),
-                        _ => {}
+                    let action = match self.list_state_settings_update_uninstall.selected() {
+                        Some(0) => Some(Action::Update),
+                        Some(1) => Some(Action::Uninstall),
+                        _ => None,
+                    };
+                    if let Some(action) = action {
+                        let uninstall = matches!(action, Action::Uninstall);
+                        self.update_uninstall_stage = match crate::utils::install_method::detect().refusal(uninstall) {
+                            Some(reason) => UpdateUninstallStage::Failed(action, reason),
+                            None => UpdateUninstallStage::Confirm(action),
+                        };
                     }
                 }
                 // Arms the confirmation gate above rather than deleting directly - see
@@ -2464,6 +2484,7 @@ pub fn handle_key(&mut self, key: KeyEvent) {
                                 self.descs_pod_ep = self.all_descs_pod_ep[index].clone();
                                 self.titles_pod = self.all_titles_pod[index].clone();
                                 self.durations_pod_ep = self.all_durations_pod_ep[index].clone();
+                                self.episode_filter = None;
                                 self.list_state_pod_ep.select(Some(0));
                                 self.view_state = AppView::PodcastEpisode;
                             }
@@ -2517,6 +2538,7 @@ pub fn handle_key(&mut self, key: KeyEvent) {
                                 self.descs_pod_ep_search = self.all_descs_pod_ep_search[index].clone();
                                 self.titles_pod_search = self.all_titles_pod_search[index].clone();
                                 self.durations_pod_ep_search = self.all_durations_pod_ep_search[index].clone();
+                                self.episode_filter = None;
                                 self.list_state_pod_ep.select(Some(0));
                                 self.view_state = AppView::PodcastEpisode;
                             }
@@ -2551,7 +2573,7 @@ pub fn handle_key(&mut self, key: KeyEvent) {
                             && let Some(id_pod) = self.ids_library_pod_search.get(index) {
                                 let episode_ids = self.ids_pod_ep_search.clone();
                                 let id_pod_clone = id_pod.clone();
-                                let selected_pod_ep = self.list_state_pod_ep.selected();
+                                let selected_pod_ep = self.selected_episode();
 
                                 tokio::spawn(async move {
                                     let _ = player.quit();
@@ -2580,7 +2602,7 @@ pub fn handle_key(&mut self, key: KeyEvent) {
                             && let Some(id_pod) = ids_library.get(index) {
                                 let episode_ids = self.ids_pod_ep.clone();
                                 let id_pod_clone = id_pod.clone();
-                                let selected_pod_ep = self.list_state_pod_ep.selected();
+                                let selected_pod_ep = self.selected_episode();
                                 tokio::spawn(async move {
                                     let _ = player.quit();
 
@@ -2696,6 +2718,100 @@ fn library_rows_key(&self) -> (Option<usize>, bool, usize) {
 
 fn current_library_rows_cache(&self) -> Option<&LibraryRowsCache> {
     self.library_rows_cache.as_ref().filter(|cache| cache.key == self.library_rows_key())
+}
+
+/// The open episode list's titles and subtitles (the search-opened copy when it came from search).
+fn open_episode_titles(&self) -> (&[String], &[String]) {
+    if self.is_from_search_pod {
+        (&self.titles_pod_ep_search, &self.subtitles_pod_ep_search)
+    } else {
+        (&self.titles_pod_ep, &self.subtitles_pod_ep)
+    }
+}
+
+/// Filters the open episode list to episodes whose title or subtitle contains `query`
+/// (case ignored); an empty query shows them all again.
+pub fn apply_episode_filter(&mut self, query: &str) {
+    self.list_state_pod_ep.select(Some(0));
+    if query.is_empty() {
+        self.episode_filter = None;
+        return;
+    }
+    let needle = query.to_lowercase();
+    let (titles, subtitles) = self.open_episode_titles();
+    let rows = (0..titles.len())
+        .filter(|&i| {
+            titles[i].to_lowercase().contains(&needle)
+                || subtitles.get(i).is_some_and(|s| s.to_lowercase().contains(&needle))
+        })
+        .collect();
+    self.episode_filter = Some((query.to_string(), rows));
+}
+
+/// Rows the episode list shows: the filtered ones, or all of them.
+pub fn visible_episode_count(&self) -> usize {
+    match &self.episode_filter {
+        Some((_, rows)) => rows.len(),
+        None => self.open_episode_titles().0.len(),
+    }
+}
+
+/// The selected episode's index in the show's own lists, through the filter if one is on.
+pub fn selected_episode(&self) -> Option<usize> {
+    let row = self.list_state_pod_ep.selected()?;
+    match &self.episode_filter {
+        Some((_, rows)) => rows.get(row).copied(),
+        None => Some(row),
+    }
+}
+
+/// After `R`, puts a freshly built App back on the screen (and row) the old one was showing.
+/// Screens that hang off a selection or a flow fall back to the screen they came from.
+pub fn keep_place_of(&mut self, old: &App) {
+    let view = match old.view_state {
+        AppView::Keymap => old.keymap_return_view,
+        view => view,
+    };
+    let view = match view {
+        AppView::Home | AppView::Library | AppView::Collections | AppView::Stats | AppView::Settings => view,
+        AppView::SearchBook | AppView::PodcastEpisode | AppView::PodcastAdd => AppView::Library,
+        _ => AppView::Settings,
+    };
+    let view = match view {
+        AppView::Home if self._ids_cnt_list.is_empty() => AppView::Library,
+        AppView::Collections if self.collection_names.is_empty() => AppView::Library,
+        view => view,
+    };
+    self.view_state = view;
+    self.is_library_grouped_by_series = old.is_library_grouped_by_series;
+    if old.collection_names == self.collection_names {
+        self.active_collection = old.active_collection;
+    }
+    let keep = |old: &ListState, new: &mut ListState, len: usize| {
+        if let Some(i) = old.selected() && len > 0 {
+            new.select(Some(i.min(len - 1)));
+        }
+    };
+    match view {
+        AppView::Home => {
+            // Podcast Home rows are episodes, so the episode id has to match as well.
+            let same_row = old.list_state_cnt_list.selected()
+                .and_then(|i| Some((old._ids_cnt_list.get(i)?, old.ids_ep_cnt_list.get(i))))
+                .and_then(|(id, ep)| (0..self._ids_cnt_list.len())
+                    .find(|&j| &self._ids_cnt_list[j] == id && self.ids_ep_cnt_list.get(j) == ep));
+            match same_row {
+                Some(j) => self.list_state_cnt_list.select(Some(j)),
+                None => keep(&old.list_state_cnt_list, &mut self.list_state_cnt_list, self._ids_cnt_list.len()),
+            }
+        }
+        AppView::Library => {
+            let len = self.library_row_count();
+            keep(&old.list_state_library, &mut self.list_state_library, len);
+        }
+        AppView::Collections => keep(&old.list_state_collections, &mut self.list_state_collections, self.collection_names.len()),
+        AppView::Settings => self.list_state_settings.select(old.list_state_settings.selected()),
+        _ => {}
+    }
 }
 
 fn library_row_count(&self) -> usize {
@@ -2825,18 +2941,11 @@ pub fn select_next(&mut self) {
                 self.list_state_search_results.select_first();
             }}}
         AppView::PodcastEpisode => { if let Some(selected) = self.list_state_pod_ep.selected() {
-            if self.is_from_search_pod {
-                if selected + 1  < self.ids_pod_ep_search.len() {
-                    self.list_state_pod_ep.select_next();
-                } else {
-                    self.list_state_pod_ep.select_first();
-                }
+            if selected + 1 < self.visible_episode_count() {
+                self.list_state_pod_ep.select_next();
             } else {
-                if selected + 1  < self.ids_pod_ep.len() {
-                    self.list_state_pod_ep.select_next();
-                } else {
-                    self.list_state_pod_ep.select_first();
-                }}}}
+                self.list_state_pod_ep.select_first();
+            }}}
         AppView::Settings => { if let Some(selected) = self.list_state_settings.selected() {
             if selected + 1  < self.settings.len() {
                 self.list_state_settings.select_next();
@@ -2933,8 +3042,7 @@ pub fn select_previous(&mut self) {
             if selected > 0 {
                 self.list_state_pod_ep.select_previous();
             } else {
-                let len = if self.is_from_search_pod { self.ids_pod_ep_search.len() } else { self.ids_pod_ep.len() };
-                self.list_state_pod_ep.select(Some(len.saturating_sub(1)));
+                self.list_state_pod_ep.select(Some(self.visible_episode_count().saturating_sub(1)));
             }}}
         AppView::Settings => { if let Some(selected) = self.list_state_settings.selected() {
             if selected > 0 {
@@ -3038,12 +3146,7 @@ pub fn select_last(&mut self) {
         AppView::SearchBook => {
             self.list_state_search_results.select(self.ids_search_book.len().checked_sub(1));
         }
-        AppView::PodcastEpisode => {
-            if self.is_from_search_pod {
-                self.list_state_pod_ep.select(self.ids_pod_ep_search.len().checked_sub(1));
-            } else {
-                self.list_state_pod_ep.select(self.ids_pod_ep.len().checked_sub(1));
-            }}
+        AppView::PodcastEpisode => self.list_state_pod_ep.select(self.visible_episode_count().checked_sub(1)),
         AppView::Settings => {
             self.list_state_settings.select(self.settings.len().checked_sub(1));
         }

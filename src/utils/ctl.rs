@@ -45,10 +45,13 @@ pub fn run(matches: &ArgMatches) -> ! {
         std::process::exit(1);
     };
 
+    // After a crash the database still says something is playing; with no Absotui running, nothing is.
+    let now = if crate::utils::instance_lock::any_running() { now_playing(&username) } else { None };
+
     let (name, sub) = matches.subcommand().expect("subcommand_required");
     if name == "status" {
         let format = sub.get_one::<String>("format").map_or("text", String::as_str);
-        println!("{}", status(now_playing(&username).as_ref(), format));
+        println!("{}", status(now.as_ref(), format));
         std::process::exit(0);
     }
 
@@ -67,7 +70,7 @@ pub fn run(matches: &ArgMatches) -> ! {
         _ => unreachable!("every subcommand is matched"),
     };
 
-    if now_playing(&username).is_none() {
+    if now.is_none() {
         eprintln!("Nothing is playing.");
         std::process::exit(1);
     }

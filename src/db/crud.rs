@@ -8,7 +8,6 @@ use crate::db::database_struct::DownloadRow;
 use crate::utils::pop_up_message::pop_message;
 use log::{info, error};
 use std::cell::RefCell;
-use std::env;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -59,19 +58,7 @@ fn open_db(db_path: PathBuf) -> Result<Rc<Connection>> {
 }
 
 fn default_db_path() -> PathBuf {
-    let config_home_path = env::var("XDG_CONFIG_HOME").map_or_else(|_| {
-            let mut path = dirs::home_dir().expect("Unable to find the user's home directory");
-
-            if cfg!(target_os = "macos") {
-                path.push("Library/Preferences");
-            } else {
-                path.push(".config");
-            }
-
-            path
-        }, PathBuf::from);
-
-    config_home_path.join("absotui/db.sqlite3")
+    crate::utils::paths::config_dir().join("db.sqlite3")
 }
 
 // Shared bodies for the get/update pairs below - identical apart from which `users`
@@ -403,6 +390,58 @@ fn downloads_of(conn: &Connection, username: &str) -> Result<Vec<DownloadRow>> {
         Ok(DownloadRow { id_item: row.get(0)?, kind: row.get(1)?, is_auto: row.get(2)?, item: downloaded_item(row, 3)? })
     })?;
     rows.collect()
+}
+
+/// Points every saved download path under `from` at the same file under `to` (used once,
+/// when downloads moved out of the config folder).
+pub fn rewrite_download_paths(from: &std::path::Path, to: &std::path::Path) -> Result<()> {
+    let db_path = default_db_path();
+    if !db_path.exists() {
+        return Ok(());
+    }
+    let conn = open_db(db_path)?;
+    let has_table: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'downloads')", [], |row| row.get(0),
+    )?;
+    if !has_table {
+        return Ok(());
+    }
+    rewrite_download_paths_in(&conn, from, to)?;
+    mark_downloads_changed();
+    Ok(())
+}
+
+fn moved_path(path: &str, from: &std::path::Path, to: &std::path::Path) -> Option<String> {
+    std::path::Path::new(path).strip_prefix(from).ok().map(|rest| to.join(rest).to_string_lossy().into_owned())
+}
+
+fn rewrite_download_paths_in(conn: &Connection, from: &std::path::Path, to: &std::path::Path) -> Result<()> {
+    let rows: Vec<(String, String, String, String)> = {
+        let mut stmt = conn.prepare("SELECT username, id_item, file_path, tracks FROM downloads")?;
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for (username, id_item, file_path, tracks) in rows {
+        let new_file_path = moved_path(&file_path, from, to).unwrap_or(file_path);
+        let new_tracks = match serde_json::from_str::<serde_json::Value>(&tracks) {
+            Ok(serde_json::Value::Array(mut items)) => {
+                for item in &mut items {
+                    if let Some(serde_json::Value::String(path)) = item.get_mut("local_path")
+                        && let Some(moved) = moved_path(path, from, to)
+                    {
+                        *path = moved;
+                    }
+                }
+                serde_json::Value::Array(items).to_string()
+            }
+            _ => tracks,
+        };
+        conn.execute(
+            "UPDATE downloads SET file_path = ?1, tracks = ?2 WHERE username = ?3 AND id_item = ?4",
+            params![new_file_path, new_tracks, username, id_item],
+        )?;
+    }
+    Ok(())
 }
 
 static DOWNLOADS_CHANGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -1263,7 +1302,7 @@ mod tests {
     use super::*;
 
     fn scratch_db(name: &str) -> PathBuf {
-        let dir = env::temp_dir().join(format!("absotui-crud-test-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("absotui-crud-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir.join("db.sqlite3")
@@ -1313,6 +1352,25 @@ mod tests {
         }
         assert_eq!(auto_downloaded_ids(&conn, "u", "book").unwrap(), vec!["auto-book"]);
         assert_eq!(auto_downloaded_ids(&conn, "u", "podcast").unwrap(), vec!["auto-ep"]);
+    }
+
+    #[test]
+    fn download_paths_move_with_their_folder() {
+        let conn = Connection::open(scratch_db("rewrite")).unwrap();
+        conn.execute("CREATE TABLE users (username TEXT NOT NULL, is_auto_download TEXT NOT NULL DEFAULT '0')", []).unwrap();
+        create_downloads_table(&conn).unwrap();
+        let tracks = r#"[{"local_path":"/c/absotui/downloads/b_0.mp3","duration":1.0,"start_offset":0.0},{"local_path":"/elsewhere/b_1.mp3","duration":1.0,"start_offset":1.0}]"#;
+        conn.execute(
+            "INSERT INTO downloads (username, id_item, file_path, duration, title, author, kind, tracks) VALUES ('u', 'b', '/c/absotui/downloads/b_0.mp3', '2', 'B', '', 'book', ?1), ('u', 'e', '/c/absotui/downloads/e.mp3', '1', 'E', '', 'podcast', '')",
+            params![tracks],
+        ).unwrap();
+        let (from, to) = (std::path::Path::new("/c/absotui/downloads"), std::path::Path::new("/d/absotui/downloads"));
+        rewrite_download_paths_in(&conn, from, to).unwrap();
+        let rows = downloads_of(&conn, "u").unwrap();
+        assert_eq!(rows[0].item.file_path, "/d/absotui/downloads/b_0.mp3");
+        assert_eq!(rows[0].item.tracks[0].local_path, "/d/absotui/downloads/b_0.mp3");
+        assert_eq!(rows[0].item.tracks[1].local_path, "/elsewhere/b_1.mp3");
+        assert_eq!(rows[1].item.tracks[0].local_path, "/d/absotui/downloads/e.mp3");
     }
 
     #[test]

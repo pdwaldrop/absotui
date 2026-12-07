@@ -1,20 +1,16 @@
 post_install() {
     cat <<'MSG'
 
-==> Absotui needs a one-time setup per user (skip what you already have):
+==> Run: absotui
 
-      mkdir -p ~/.config/absotui
-      cp -n /usr/share/absotui/config.example.toml ~/.config/absotui/config.toml
-      [ -f ~/.config/absotui/.env ] || (umask 077; echo "ABSOTUI_SECRET_KEY=$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')" > ~/.config/absotui/.env)
-
-    The secret key only encrypts your saved login on your own disk. If you set
-    XDG_CONFIG_HOME, use that folder instead of ~/.config.
-
-==> Then run: absotui
+    The first run creates ~/.config/absotui/config.toml and a secret key that
+    encrypts your saved login on your own disk. Downloads go to
+    ~/.local/share/absotui and cover art to ~/.cache/absotui.
 
     VLC is the default player. For mpv, install the mpv package and switch in
     Settings > Player.
-    Update Absotui through pacman or your AUR helper, not its in-app updater.
+    Update Absotui through pacman or your AUR helper; its in-app updater is
+    turned off for package installs.
 
 MSG
 }

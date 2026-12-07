@@ -1,4 +1,3 @@
-use std::env;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -8,16 +7,7 @@ use std::sync::Mutex;
 static OWN_LOCK: Mutex<Option<File>> = Mutex::new(None);
 
 fn lock_path() -> PathBuf {
-    let config_home = env::var("XDG_CONFIG_HOME").map_or_else(|_| {
-        let mut path = dirs::home_dir().expect("Unable to find the user's home directory");
-        if cfg!(target_os = "macos") {
-            path.push("Library/Preferences");
-        } else {
-            path.push(".config");
-        }
-        path
-    }, PathBuf::from);
-    config_home.join("absotui/instance.lock")
+    crate::utils::paths::config_dir().join("instance.lock")
 }
 
 fn open(path: &Path) -> std::io::Result<File> {
@@ -48,6 +38,11 @@ fn register_at(path: &Path) -> bool {
 /// Marks this process as running; returns whether another Absotui already was.
 pub fn register() -> bool {
     register_at(&lock_path())
+}
+
+/// From a process that never registered (`absotui ctl`): whether any Absotui is running.
+pub fn any_running() -> bool {
+    others_running(&lock_path())
 }
 
 /// Gives up this process's mark (it is exiting) and returns whether another Absotui

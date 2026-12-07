@@ -23,8 +23,6 @@ use log::info;
 use crate::db::crud::{update_is_vlc_launched_first_time, get_is_vlc_running, update_is_vlc_running, get_auth_in_progress};
 use crate::player::integrated::player_info::{player_info, playing_item_name};
 use crate::ui::player_tui::render_player;
-use std::env;
-use std::path::PathBuf;
 use crate::utils::clap::clap;
 use crate::utils::scroll_wheel::{disable_terminal_scroll_wheel, restore_terminal_scroll_wheel};
 use crate::logic::server_recovery::init_app_with_retry;
@@ -47,21 +45,11 @@ async fn main() -> Result<()> {
 
     setup_logs().expect("Failed to execute logger");
 
-    // Used in `encrypt_token.rs`. home_dir() is only actually called in the
-    // XDG_CONFIG_HOME-unset fallback case (matches the pattern used everywhere else in
-    // the codebase, eg. cover_cache.rs/logs.rs/config.rs), since eagerly requiring $HOME
-    // here would defeat the whole point of the override on a system where $HOME isn't
-    // set/valid (containers, sandboxes) but XDG_CONFIG_HOME is.
-    let config_path = env::var("XDG_CONFIG_HOME").map_or_else(|_| {
-            let home_dir = dirs::home_dir().expect("Unable to find the user's home directory");
-            if cfg!(target_os = "macos") {
-            home_dir.join("Library").join("Preferences")
-        } else {
-            home_dir.join(".config")
-        }
-        }, PathBuf::from);
-    let env_path = config_path.join("absotui").join(".env");
+    utils::first_run::ensure_config_files(&utils::paths::config_dir());
+    // `ABSOTUI_SECRET_KEY`, used in `encrypt_token.rs`.
+    let env_path = utils::paths::config_dir().join(".env");
     dotenvy::from_filename(env_path.clone()).ok();
+    utils::migrate_dirs::move_legacy_dirs();
     utils::private_files::restrict_existing(&env_path);
 
     let mut _database = Database::new().await?;
@@ -131,6 +119,8 @@ async fn main() -> Result<()> {
         // Created only now: the recovery screen (init_app_with_retry) reads the terminal
         // itself, and two readers would split the keystrokes between them.
         let mut events = EventStream::new();
+        // Set by `R`, so its reload stays on the current screen; other reloads (a library switch) start fresh.
+        let mut keep_place = false;
 
         loop {
 
@@ -256,6 +246,7 @@ async fn main() -> Result<()> {
                         if let KeyCode::Char('R') = key.code
                             && !app.is_capturing_free_text() {
                             app.library_needs_reload = true;
+                            keep_place = true;
                         }
                     }
                     // A resize or any other terminal event only needs the redraw the next
@@ -278,13 +269,17 @@ async fn main() -> Result<()> {
                 drop(events);
                 let reloaded = init_app_with_retry(&mut terminal, true).await;
                 events = EventStream::new();
-                if let Some(new_app) = reloaded? {
+                if let Some(mut new_app) = reloaded? {
+                    if keep_place {
+                        new_app.keep_place_of(&app);
+                    }
                     app = new_app;
                 } else {
                     // Cancelled - stay on the current app/library rather than
                     // immediately re-triggering this same reinit next iteration.
                     app.library_needs_reload = false;
                 }
+                keep_place = false;
                 clear_message(3);
                 clear_screen(&mut terminal);
             }

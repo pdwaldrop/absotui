@@ -1,5 +1,4 @@
 use std::collections::{HashMap, HashSet};
-use std::env;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, MutexGuard};
@@ -18,19 +17,7 @@ use crate::db::database_struct::DownloadedTrack;
 use crate::utils::http_client::download_client;
 
 fn downloads_dir() -> PathBuf {
-    let config_home_path = env::var("XDG_CONFIG_HOME").map_or_else(|_| {
-            let mut path = dirs::home_dir().expect("Unable to find the user's home directory");
-
-            if cfg!(target_os = "macos") {
-                path.push("Library/Preferences");
-            } else {
-                path.push(".config");
-            }
-
-            path
-        }, PathBuf::from);
-
-    config_home_path.join("absotui/downloads")
+    crate::utils::paths::downloads_dir()
 }
 
 /// Same path-traversal reasoning as `cover_cache::cover_cache_path` - `item_id` comes

@@ -541,6 +541,27 @@ drop_obsolete_auth_lines() {
         -e "sso_callback_port = 41729" || true
 }
 
+# Before 0.14 [player] used strings for cvlc, cvlc_term and port ("1", "0", "1234") with
+# comments about them. Absotui still reads the strings; this turns them into the booleans and
+# number the example uses now, and drops the old comments the merge would otherwise keep.
+modernize_player_lines() {
+    grep -vxF \
+        -e "# By default, Absotui integrated player is launched (works with cvlc, launched in background, the command line" \
+        -e "# version of vlc)." \
+        -e "# 0: No, 1: Yes" \
+        -e "# Launch Absotui integrated player:" \
+        -e "# Set to 0 if you want to have vlc GUI." \
+        -e "# Launch a terminal to control cvlc:" \
+        -e '# NOTE: `cvlc` must be set to 1 if you set `cvlc_term` to 1.' \
+        -e '# By default, the player is launched to "localhost:1234"' \
+        -e "# Address:" \
+        -e "# Port:" \
+    | sed -E \
+        -e 's/^(cvlc|cvlc_term) *= *"1" *$/\1 = true/' \
+        -e 's/^(cvlc|cvlc_term) *= *"0" *$/\1 = false/' \
+        -e 's/^port *= *"([0-9]+)" *$/port = \1/' || true
+}
+
 install_config() {
     mkdir -p "$CONFIG_DIR" 2>/dev/null || ( echo "[ERROR] Cannot create config directory \"${CONFIG_DIR}\""; exit $EXIT_CONFIG )
 
@@ -599,6 +620,8 @@ install_config() {
                 local example_extracted_section=$(sed -En "/^(#### $section_uppercase|\[$section\])/{p;:loop n;/^####/q;/^\[$section\]/!{/^\[/q;};p;b loop;}" "$example_config")
                 if [[ "$section" == "auth" ]]; then
                     user_extracted_section=$(drop_obsolete_auth_lines <<< "$user_extracted_section")
+                elif [[ "$section" == "player" ]]; then
+                    user_extracted_section=$(modernize_player_lines <<< "$user_extracted_section")
                 fi
                 # Now, merge user_extracted_section with example_extracted_section
                 local merged_section=
@@ -1333,6 +1356,8 @@ uninstall_message() {
     echo "The directory "absotui" in $HOME/Library/Preferences (or any other path specified in XDG_CONFIG_HOME) will be deleted: "
     echo "[IMPORTANT] save your config.toml if you need it later"
     echo "[IMPORTANT] XDG_CONFIG_HOME must be the same as it was at the time Absotui was installed. (in case you change it)"
+    echo "Downloads and cached covers will be deleted from $HOME/.local/share/absotui and $HOME/.cache/absotui"
+    echo "(macOS: $HOME/Library/Application Support/absotui and $HOME/Library/Caches/absotui)"
     echo " "
     echo 'Only dependencies will not be uninstalled (e.g. VLC, mpv, Netcat, Rust, Homebrew, gsed)'
     echo " "
@@ -1387,6 +1412,22 @@ uninstall_process() {
         fi
     fi
 
+
+    # delete downloads and the cover cache (moved out of the config folder in 0.14)
+    local data_base cache_base
+    if [[ "$OS" == "macOS" ]]; then
+        data_base="${XDG_DATA_HOME:-$HOME/Library/Application Support}"
+        cache_base="${XDG_CACHE_HOME:-$HOME/Library/Caches}"
+    else
+        data_base="${XDG_DATA_HOME:-$HOME/.local/share}"
+        cache_base="${XDG_CACHE_HOME:-$HOME/.cache}"
+    fi
+    for dir in "$data_base/absotui" "$cache_base/absotui"; do
+        if [[ -e "$dir" ]]; then
+            rm -r "$dir"
+            echo "$dir deleted."
+        fi
+    done
 
     # delete the binary
     if [[ -e "/usr/local/bin/absotui" ]]; then

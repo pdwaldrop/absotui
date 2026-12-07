@@ -2370,3 +2370,54 @@ keys or a desktop widget, and `ctl` on macOS.
 
 **Open questions / handoff:** Paul's installed copy is v0.12.5 until he runs `absotui --update`. Step 3 of the plan (bookmarks
 synced with Audiobookshelf) is next if he wants it.
+
+### 2026-12-07 — Claude Code (1.0 readiness review; 0.14.0 must-fixes, committed locally, not pushed)
+
+**What changed:** Paul asked whether Absotui is ready for 1.0. The review said it's close: the app is stable, but the parts 1.0
+would freeze needed cleanup first. He asked for all of it in a 0.14.0 and made two key decisions on cards: `R` keeps the current
+screen, and `/` in an episode list searches that show's episodes. The file-locations card was answered with the recommended option
+(move downloads and covers) on his "proceed please" without a tap - he can still override it.
+1. *Config:* `cvlc`/`cvlc_term` are booleans and `port` a number; every key in every section is optional (`optional_section`
+   in `src/config.rs`: a missing section is all defaults, a bad value is still an error). The old strings still read (the `config`
+   crate converts them), and the installer's merge (`modernize_player_lines` in `hello_absotui.sh`) rewrites them to the new form and
+   drops the old comments.
+2. *First run* (`src/utils/first_run.rs`): `config.toml` (the embedded example) and a random `ABSOTUI_SECRET_KEY` in `.env` (0600)
+   are created when missing; existing files and keys are never touched. README's Cargo and source steps lost their manual setup, and
+   the AUR first-run message is shorter.
+3. *File locations* (`src/utils/paths.rs`, the one place paths are built now): downloads in the data dir (`~/.local/share/absotui`,
+   macOS `~/Library/Application Support/absotui`), covers in the cache dir (`~/.cache/absotui`, macOS `~/Library/Caches/absotui`);
+   config, `.env`, database, log and lock stay in the config dir. `src/utils/migrate_dirs.rs` moves both folders at startup (copy if
+   rename crosses file systems) and rewrites the download paths in the database (`rewrite_download_paths`). The uninstall script
+   now removes the two new folders. Empty XDG variables count as unset.
+4. *`--update` / `--uninstall` / Settings > Update* (`src/utils/install_method.rs`) only run for copies the script manages:
+   `/usr/local/bin/absotui` or a `cargo install --git` copy (read from `~/.cargo/.crates2.json`). A crates.io copy, the AppImage, a
+   package-manager path and anything else get a message saying how to update instead.
+5. *`absotui ctl`* treats the saved session as stale when no Absotui is running (new `instance_lock::any_running`).
+6. *`R`* keeps the screen (Home, Library, Collections, Stats, Settings; sub-screens fall back to their parent), the selected row
+   (podcast Home matches the same episode), series grouping and an open collection (`App::keep_place_of`). Library switches still start fresh.
+7. *`/` in an episode list* filters that show's episodes by title or subtitle (`episode_filter`, `selected_episode` maps the
+   visible row to the real index for playback and the info panels); Esc clears it before it would quit; leaving the list clears it.
+8. *Docs:* README "What stays stable" section (what 1.0 promises), new file locations, Roadmap mentions `ctl`/MPRIS; SECURITY.md
+   no longer says beta; CLAUDE.md's paths paragraph rewritten.
+
+**How it was verified:** `cargo test --locked` 200 passed (187 plus 13 new: config old/new/empty/bad, first-run files, folder
+moves, the database path rewrite, install-method detection) and the CI clippy command clean. Installer merge in a harness (real
+`install_config`, downloads stubbed), three runs each, parsed with `tomllib`: the v0.13 example becomes byte-identical to the new
+example's `[player]`; custom values (mpv, port 5555, an extra key) survive as `false`/`5555`; a fresh example stays unchanged. Live
+against a **real Audiobookshelf 2.38.0** (official Docker image in this container, generated tone files: 3 books, 2 podcasts x 6
+episodes; scratch XDG config/data/cache dirs; Paul's server and files not involved): v0.13.0 (built from `main`) logged in and
+downloaded a book; this build then started on that state with the old string config, moved the download (same checksum) and a
+planted cover file, rewrote both database paths, removed the old folders, and showed the book as downloaded. `R` kept Library
+row 3, Stats, Settings row 3 and the podcast Home episode. `/rust` in Tech Talk showed 3 of 6, and Enter on the 2nd match started a
+server session for "Episode 4: Rust"; Esc cleared the filter, a second Esc quit. Settings > Update and `--update` refused the
+`target/debug` copy with the message; `APPIMAGE` set gives the AppImage message. With the playing flag left set and no Absotui
+running, v0.13's `ctl status` reported the stale episode, this build says "Nothing is playing." (and `ctl pause` exits 1). Fresh
+empty folders: config created identical to the example, a 64-hex key in a 0600 `.env`, login saved a `v2:` token.
+
+**Not verified:** playback itself (no VLC or mpv in this container - sessions started and the player launch failed as expected);
+macOS (paths there are by reading; CI compiles it); a real crates.io, AUR or AppImage install hitting the refusal; moving downloads
+across file systems (the copy fallback); a running 0.13 copy at the moment 0.14 moves its files.
+
+**Open questions / handoff:** Committed on `claude/project-thread-pg428u`, not pushed - waiting on Paul's go-ahead. No changelog
+entry or version bump (release work). Downgrading after an update: 0.13 reads `cvlc = true` as not "1" and would open VLC's window,
+and it looks for downloads in the old folder. Still open from the review: one real macOS run, or calling macOS best-effort.

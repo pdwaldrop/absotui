@@ -1,4 +1,3 @@
-use std::env;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -9,19 +8,7 @@ use crate::api::library_items::get_audio_file_range::get_audio_file_prefix;
 use crate::utils::http_client::api_client;
 
 fn covers_dir() -> PathBuf {
-    let config_home_path = env::var("XDG_CONFIG_HOME").map_or_else(|_| {
-            let mut path = dirs::home_dir().expect("Unable to find the user's home directory");
-
-            if cfg!(target_os = "macos") {
-                path.push("Library/Preferences");
-            } else {
-                path.push(".config");
-            }
-
-            path
-        }, PathBuf::from);
-
-    config_home_path.join("absotui/covers")
+    crate::utils::paths::covers_dir()
 }
 
 /// Where an item's cover is cached (format is detected on load, so no extension). The id comes from the

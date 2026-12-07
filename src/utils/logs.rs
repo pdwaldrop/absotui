@@ -2,8 +2,7 @@ use log::LevelFilter;
 use fern::Dispatch;
 use chrono::Local;
 use std::fs::OpenOptions;
-use std::env;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
 
@@ -18,19 +17,7 @@ fn rotate_if_large(log_path: &Path, max_bytes: u64) {
 
 pub fn setup_logs() -> Result<(), fern::InitError> {
 
-    let config_home_path = env::var("XDG_CONFIG_HOME").map_or_else(|_| { 
-            let mut path = dirs::home_dir().expect("Unable to find the user's home directory");
-
-            if cfg!(target_os = "macos") {
-                path.push("Library/Preferences");
-            } else {
-                path.push(".config");
-            }
-
-            path
-        }, PathBuf::from);
-
-    let log_path = config_home_path.join("absotui/absotui.log");
+    let log_path = crate::utils::paths::config_dir().join("absotui.log");
 
     // `OpenOptions::create(true)` creates the file but not its parent directory - on a
     // genuinely fresh environment (built from source and run directly, or a
@@ -69,8 +56,8 @@ pub fn setup_logs() -> Result<(), fern::InitError> {
 mod tests {
     use super::*;
 
-    fn scratch_dir(name: &str) -> PathBuf {
-        let dir = env::temp_dir().join(format!("absotui-logs-test-{name}-{}", std::process::id()));
+    fn scratch_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("absotui-logs-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

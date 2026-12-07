@@ -74,11 +74,11 @@ impl Player {
         match backend {
             Backend::Mpv => Self::Mpv { socket: mpv::socket_path() },
             Backend::Vlc => Self::Vlc(Vlc {
-                program: vlc_program(&config.cvlc),
-                is_headless: config.cvlc == "1",
-                opens_control_terminal: config.cvlc_term == "1",
+                program: vlc_program(config.cvlc),
+                is_headless: config.cvlc,
+                opens_control_terminal: config.cvlc_term,
                 address: config.address.clone(),
-                port: config.port.clone(),
+                port: config.port.to_string(),
             }),
         }
     }
@@ -184,10 +184,10 @@ fn is_program_installed(program: &str) -> bool {
 // On Linux, `cvlc = "1"` selects the actual `cvlc` binary. macOS has no separate cvlc
 // binary (VLC.app is the only one), so whether it runs headless is decided purely by
 // `is_headless` in vlc_command (see bug_id fe4116).
-fn vlc_program(cvlc: &str) -> String {
+fn vlc_program(cvlc: bool) -> String {
     if cfg!(target_os = "macos") {
         "/Applications/VLC.app/Contents/MacOS/VLC".to_string()
-    } else if cvlc == "1" {
+    } else if cvlc {
         "cvlc".to_string()
     } else {
         "vlc".to_string()

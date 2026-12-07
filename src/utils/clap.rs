@@ -33,6 +33,10 @@ pub fn clap() {
 // Fetches hello_absotui.sh fresh from `stable` and runs it; the script checks its own checksum against
 // the latest release, so nothing here has to stay in sync with it.
 fn run_hello_absotui(command: &str) {
+    if let Some(reason) = crate::utils::install_method::detect().refusal(command == "uninstall") {
+        eprintln!("{reason}");
+        std::process::exit(1);
+    }
     let script = format!(
         r#"tmpfile=$(mktemp) && curl -LsSf https://raw.githubusercontent.com/pdwaldrop/absotui/stable/hello_absotui.sh -o "$tmpfile" && bash "$tmpfile" {command} && rm -f "$tmpfile""#
     );

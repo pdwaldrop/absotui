@@ -92,14 +92,20 @@ bash -c 'tmpfile=$(mktemp) && curl -LsSf https://raw.githubusercontent.com/pdwal
 In `/usr/local/bin` (option 1, from install script) or `~/.cargo/bin` (option 2, from install script):
 - `absotui` — the binary file
 
-In `~/.config/absotui` (Linux) or `~/Library/Preferences/absotui` (macOS) — the default path when `XDG_CONFIG_HOME` is empty:
+In `~/.config/absotui` (Linux) or `~/Library/Preferences/absotui` (macOS), or `$XDG_CONFIG_HOME/absotui` when that is set:
 - `.env` — contains the secret key that encrypts your saved login (kept readable only by you)
 - `config.toml` — configuration file
 - `absotui.log` — log file (it starts over at 5 MB, and the last one is kept as `absotui.log.old`)
 - `db.sqlite3` — SQLite database file (settings, progress, and your saved login, which is encrypted with AES-256-GCM under a key derived from the secret; kept readable only by you)
-- `covers/` — on-disk cache of cover art (populated automatically as covers load)
-- `downloads/` — books and podcast episodes downloaded for offline playback (only appears once you download something)
 - `instance.lock` — lets copies of Absotui running at the same time leave each other's playback alone
+
+In `~/.local/share/absotui` (Linux) or `~/Library/Application Support/absotui` (macOS), or `$XDG_DATA_HOME/absotui`:
+- `downloads/` — books and podcast episodes downloaded for offline playback (only appears once you download something)
+
+In `~/.cache/absotui` (Linux) or `~/Library/Caches/absotui` (macOS), or `$XDG_CACHE_HOME/absotui`:
+- `covers/` — cover art, fetched as you browse and kept under 200 MB; safe to delete
+
+Absotui creates `config.toml` and the secret key itself if they're missing. Before 0.14 the downloads and covers lived in the config folder; the first start of 0.14 moves them.
 
 In `~/.local/share/applications` (Linux):
 - `absotui.desktop` — lets you launch Absotui from a launcher app
@@ -125,15 +131,9 @@ On aarch64, use `absotui-aarch64.AppImage` instead. The AppImage includes update
 cargo install absotui
 ```
 
-Then the one-time setup the install script would otherwise do - the config file and a random key that encrypts your saved login (Linux paths shown; on macOS use `~/Library/Preferences/absotui`):
+Then run `absotui`. The first run creates the config file and a random key that encrypts your saved login.
 
-```bash
-mkdir -p ~/.config/absotui
-curl -LsSf https://raw.githubusercontent.com/pdwaldrop/absotui/stable/config.example.toml -o ~/.config/absotui/config.toml
-(umask 077; echo "ABSOTUI_SECRET_KEY=$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')" >> ~/.config/absotui/.env)
-```
-
-Playback needs VLC (the default) or mpv installed; switch in **Settings > Player**. Update with `cargo install absotui` again. `absotui --update` (and Settings > Update/Uninstall) would replace the Cargo copy with the install script's own in `/usr/local/bin`.
+Playback needs VLC (the default) or mpv installed; switch in **Settings > Player**. Update with `cargo install absotui` again (or `cargo binstall absotui` for a prebuilt binary); `absotui --update` and Settings > Update tell you to, since they only manage copies the install script put there.
 
 <details>
 <summary><h3>🔧 Install from source</h3></summary>
@@ -147,18 +147,10 @@ Note: `main` might be unstable — prefer `git clone --branch stable --single-br
 ```bash
 git clone https://github.com/pdwaldrop/absotui
 cd absotui/
-mkdir -p ~/.config/absotui
-cp config.example.toml ~/.config/absotui/config.toml
-```
-
-Token encryption in the database (a random key that only your user can read):
-```bash
-(umask 077; echo "ABSOTUI_SECRET_KEY=$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')" >> ~/.config/absotui/.env)
-```
-
-```bash
 cargo run --release
 ```
+
+The first run creates `config.toml` and the secret key that encrypts your saved login.
 
 #### Update
 When a new release is available:
@@ -174,7 +166,7 @@ cd target/release
 ./absotui
 ```
 
-Files installed — same as above (`.env`, `config.toml`, `absotui.log`, `db.sqlite3`, `covers/`, `downloads/`, `instance.lock`), all under `~/.config/absotui`.
+Files installed — same as above.
 
 </details>
 
@@ -223,8 +215,22 @@ The module hides itself when nothing is playing, and its `class` is `playing` or
 
 ---
 
+## 🧱 What stays stable
+
+From 1.0 on, these only change in a new major version (2.0), and anything else is kept working when it's improved:
+
+- **`config.toml`:** its keys and what they mean. Every key is optional. Values written by older versions (`cvlc = "1"`, `port = "1234"`) still read.
+- **The command line:** `--update`, `--uninstall`, `--version`, and every `absotui ctl` command and option.
+- **`absotui ctl` output and exit codes:** 0 when it worked, 1 when nothing is playing, the player couldn't be reached or Absotui isn't set up yet (`status` exits 0 either way). `status --format json` and `--format waybar` keep their fields; new fields may be added.
+- **File locations:** the folders listed under [Files installed](#files-installed).
+- **Keys:** the keys listed on the in-app Keymap screen (<kbd>?</kbd>). New keys may be added.
+
+The look of the screens, log messages and the database layout can change in any release.
+
+---
+
 ## 🛠️ Roadmap
-Recent work: a Settings > Downloads screen that lists everything you've downloaded for offline listening, from every library, and removes what you no longer need. Two rounds of fixes made it steadier: no more crash on podcast Home when an episode leaves the list, no hang after pressing Enter on a series header, and a slow or unreachable server no longer freezes the screen. Lists keep their place as you scroll, and the shortcuts at the bottom fit a narrower window. Earlier: mpv as well as VLC, sign-in through your server's SSO (OpenID Connect), and an AppImage for Linux.
+Recent work: control playback from outside the app with `absotui ctl` and MPRIS (media keys, headset buttons, status bars), and multi-file book downloads that resume where they stopped. Before that: a Settings > Downloads screen that lists everything you've downloaded for offline listening, from every library, and removes what you no longer need. Two rounds of fixes made it steadier: no more crash on podcast Home when an episode leaves the list, no hang after pressing Enter on a series header, and a slow or unreachable server no longer freezes the screen. Lists keep their place as you scroll, and the shortcuts at the bottom fit a narrower window. Earlier: mpv as well as VLC, sign-in through your server's SSO (OpenID Connect), and an AppImage for Linux.
 
 Planned: an AUR package (`absotui-bin`), on hold until AUR registrations reopen.
 

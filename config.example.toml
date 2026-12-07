@@ -4,22 +4,17 @@
 # The cvlc, cvlc_term, address and port options below only apply to VLC.
 backend = "vlc"
 
-# By default, Absotui integrated player is launched (works with cvlc, launched in background, the command line
-# version of vlc).
-# 0: No, 1: Yes
-# Launch Absotui integrated player:
-# Set to 0 if you want to have vlc GUI.
-cvlc = "1"
-# Launch a terminal to control cvlc:
-# NOTE: `cvlc` must be set to 1 if you set `cvlc_term` to 1.
-cvlc_term = "0"
+# Every setting is optional: a missing one uses the default shown here.
+
+# Run VLC in the background (cvlc, controlled from Absotui). Set to false to get VLC's own window.
+cvlc = true
+# Also open a kitty terminal to control cvlc directly. Needs cvlc = true, kitty and netcat.
+cvlc_term = false
 
 # #### PLAYER NETWORK ####
-# By default, the player is launched to "localhost:1234"
-# Address:
+# Where Absotui talks to VLC.
 address = "localhost"
-# Port:
-port = "1234"
+port = 1234
 
 #### SIGN-IN ####
 [auth]
