@@ -2433,3 +2433,27 @@ intro, "What stays stable"). Recorded as a standing decision. Committed locally 
 **How it was verified:** README text only. The new badge URL could not be fetched from the cloud container (proxy), so its rendering is unchecked; it uses the same shields.io static-badge format as before.
 
 **Open questions / handoff:** none new.
+
+### 2026-12-07 — Claude Code (v0.14.0 release; AUR draft bumped; crates.io left to Paul)
+
+**What changed:** Cut v0.14.0 (minor) at Paul's request. It carries the 1.0 must-fixes (c2bb7f5: typed optional config, first-run
+setup, downloads and covers moved to the data and cache folders, `--update` only for script installs, stale `ctl status`, `R` keeps
+your place, `/` searches a show's episodes, the README "What stays stable" section) and the macOS best-effort label (9d64cbd). The
+v0.13.0 changelog entry was frozen and a v0.14.0 one added (54f7129); the workflow's bump commit is 3b3a5e0. Paul asked for no pull
+requests from now on (solo project): work goes straight to `main` after his go-ahead. The AUR draft is at 0.14.0; three checksums changed
+(both tarballs and `config.example.toml`).
+
+**How it was verified:** `cargo test --locked` (200 passed) and the CI clippy command clean; CI on 54f7129 passed on ubuntu and macOS
+before the cut. Cut Release and Release succeeded on the first attempt; all 12 assets are on the release, downloaded fresh, and every
+file matches `SHA256SUMS.txt`. The x86_64 binary reports 0.14.0, contains the new entry and the frozen v0.13.0 one, highest glibc 2.34.
+`main`, `stable` and the tag sit on 3b3a5e0, and `hello_absotui.sh` and `config.example.toml` served from `stable` match the release.
+The AUR checksums were taken from that `SHA256SUMS.txt` (verified against the downloads) and `.SRCINFO` edited to match.
+`cargo publish --dry-run --locked` packaged and built 0.14.0.
+
+**Not verified:** `makepkg` for the AUR draft (this session ran in a cloud container; an Arch container couldn't reach Arch's package
+mirrors, so `.SRCINFO` was edited by hand, not regenerated); a real `absotui --update` or fresh install; the aarch64 and macOS binaries
+were not run; real audio playback with this release.
+
+**Open questions / handoff:** Not on crates.io yet: the cloud container has no crates.io token, and agents never handle it. Paul runs
+`cargo publish --locked` on `main` at 3b3a5e0 (or later) from his own machine. Downgrading to 0.13 after updating loses track of downloads
+and may open VLC's window (the changelog says so). 1.0.0 is next once 0.14.0 has been in use for a while.
