@@ -1697,8 +1697,7 @@ let changelog_96 = "Changelog Absotui v0.14.0 (07/12/2026) \n\
          \n\
          Enjoy!\n
          ####\n".to_string();
-let changelog_97 = format!(
-    "Changelog Absotui v{VERSION} (07/12/2026) \n\
+let changelog_97 = "Changelog Absotui v0.14.1 (07/12/2026) \n\
          \n\
          Security fixes. Thanks to jbqubit for reporting them.\n\
          \n\
@@ -1717,10 +1716,30 @@ let changelog_97 = format!(
            localhost), since that port accepts commands without a password.\n\
          \n\
          Enjoy!\n
+         ####\n".to_string();
+let changelog_98 = format!(
+    "Changelog Absotui v{VERSION} (07/12/2026) \n\
+         \n\
+         Changed:\n\
+         - A show's episodes now load when you open it, instead of every\n\
+           show's episodes at startup and on R. Startup and R make far\n\
+           fewer requests in a podcast library; \"Loading episodes...\"\n\
+           shows while a show opens for the first time.\n\
+         \n\
+         Fixed:\n\
+         - If moving the downloads folder during the 0.14 upgrade failed\n\
+           part-way, the files that had already moved are still found.\n\
+         - A book download that was cut off before the 0.14 upgrade keeps\n\
+           the tracks it already had instead of fetching them again.\n\
+         - Episodes with no publish date no longer show an age of\n\
+           \"56Years\"; the age is left blank.\n\
+         \n\
+         Enjoy!\n
          ####\n"
 );
 
 
+    changelog.push_str(&changelog_98);
     changelog.push_str(&changelog_97);
     changelog.push_str(&changelog_96);
     changelog.push_str(&changelog_95);
