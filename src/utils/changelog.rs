@@ -1641,8 +1641,7 @@ let changelog_94 = "Changelog Absotui v0.12.5 (27/11/2026) \n\
          \n\
          Enjoy!\n
          ####\n".to_string();
-let changelog_95 = format!(
-    "Changelog Absotui v{VERSION} (07/12/2026) \n\
+let changelog_95 = "Changelog Absotui v0.13.0 (07/12/2026) \n\
          \n\
          New:\n\
          - Control playback from outside Absotui: absotui ctl play-pause,\n\
@@ -1661,10 +1660,48 @@ let changelog_95 = format!(
          - The cover cache is kept under 200 MB.\n\
          \n\
          Enjoy!\n
+         ####\n".to_string();
+let changelog_96 = format!(
+    "Changelog Absotui v{VERSION} (07/12/2026) \n\
+         \n\
+         The last stop before 1.0: this release settles what 1.0 will keep\n\
+         stable (see \"What stays stable\" in the README).\n\
+         \n\
+         New:\n\
+         - / in a show's episode list searches that show's episodes by\n\
+           title. Esc clears the search.\n\
+         - R refreshes and keeps you where you were (same screen, same row)\n\
+           instead of going back to Library.\n\
+         - Absotui sets itself up on first run: config.toml and the secret\n\
+           key in .env are created when they're missing, so a cargo or\n\
+           source install needs no manual steps.\n\
+         \n\
+         Changed:\n\
+         - Downloads moved to ~/.local/share/absotui/downloads and covers to\n\
+           ~/.cache/absotui/covers (macOS: Application Support and Caches).\n\
+           Existing ones are moved for you on the first start.\n\
+         - In config.toml, cvlc and cvlc_term are now true/false and port is\n\
+           a plain number, and every setting is optional. Old values still\n\
+           work; absotui --update rewrites them.\n\
+         - absotui --update, --uninstall and Settings > Update only touch\n\
+           copies the install script made. A crates.io, AppImage or package\n\
+           manager copy is told how to update instead of being replaced.\n\
+         - macOS support is now called best-effort: built and tested in CI,\n\
+           but not tried on a real Mac before each release.\n\
+         \n\
+         Fixed:\n\
+         - absotui ctl status no longer reports something as playing after\n\
+           Absotui crashed or was killed mid-playback.\n\
+         \n\
+         Going back to 0.13 after this update: downloads won't be found and\n\
+         VLC may open a window. Update again to fix both.\n\
+         \n\
+         Enjoy!\n
          ####\n"
 );
 
 
+    changelog.push_str(&changelog_96);
     changelog.push_str(&changelog_95);
     changelog.push_str(&changelog_94);
     changelog.push_str(&changelog_93);
