@@ -2580,3 +2580,18 @@ entry, glibc 2.34; `main`, `stable` and the tag on bda3987; the four installer f
 **Not verified:** `makepkg` (hand-edited `.SRCINFO`); aarch64 and macOS binaries not run.
 
 **Open questions / handoff:** crates.io publish runs from Paul's laptop through a Remote Control session, as for 0.15.0.
+
+### 2026-12-07 — Claude Code (README rewrite for a more professional look, committed locally)
+
+**What changed:** Paul asked for README updates that make it look more professional. Only `README.md` (and this entry) changed.
+Title and tagline come first, with one centered row of seven badges (the Release-workflow and plain Rust badges were dropped).
+Headings have no emoji, so anchors are plain (`#features`, `#installation`, ...). Features are grouped (Listening, Library and
+podcasts, Integration). New: Requirements, an install-method table, Getting started with a short key table (from the in-app keymap),
+a per-platform Files and configuration table, Platform support. The install script's update/uninstall commands are in a collapsible
+block and its "option 1 / option 2" is explained. The Roadmap's changelog paragraph became a link to the releases. The branching-workflow
+gist link was removed (the From source section explains `main` vs `stable`). No fact from the old README was dropped.
+
+**How it was verified:** Claims and keys checked against the code (`keymap_entries`, `PLAYER_KEYS`, the install script's options,
+`SECURITY.md`); every in-page link resolves (pandoc GFM anchors); rendered locally. Not seen on GitHub itself yet.
+
+**Open questions / handoff:** Waiting on Paul's go-ahead to push to `main`. `CONTRIBUTING.md` still links the branching-workflow gist.
