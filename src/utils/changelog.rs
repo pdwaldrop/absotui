@@ -1735,8 +1735,7 @@ let changelog_98 = "Changelog Absotui v0.15.0 (07/12/2026) \n\
          \n\
          Enjoy!\n
          ####\n".to_string();
-let changelog_99 = format!(
-    "Changelog Absotui v{VERSION} (07/12/2026) \n\
+let changelog_99 = "Changelog Absotui v0.15.1 (07/12/2026) \n\
          \n\
          Security:\n\
          - Updated serde_json, the library that reads the server's replies,\n\
@@ -1744,10 +1743,21 @@ let changelog_99 = format!(
            RUSTSEC-2026-0650). No other changes.\n\
          \n\
          Enjoy!\n
+         ####\n".to_string();
+let changelog_100 = format!(
+    "Changelog Absotui v{VERSION} (07/12/2026) \n\
+         \n\
+         Changed:\n\
+         - A rewritten, clearer README, also shown on crates.io: grouped\n\
+           features, an install comparison, a getting-started key table\n\
+           and a table of where Absotui keeps its files. No app changes.\n\
+         \n\
+         Enjoy!\n
          ####\n"
 );
 
 
+    changelog.push_str(&changelog_100);
     changelog.push_str(&changelog_99);
     changelog.push_str(&changelog_98);
     changelog.push_str(&changelog_97);
