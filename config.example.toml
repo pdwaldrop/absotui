@@ -13,8 +13,12 @@ cvlc_term = false
 
 # #### PLAYER NETWORK ####
 # Where Absotui talks to VLC.
+# VLC's control port has no password, so an address that other machines can reach is
+# refused unless allow_remote_control is true. On a computer shared with other people,
+# mpv is safer: its control socket is open to your user account only.
 address = "localhost"
 port = 1234
+allow_remote_control = false
 
 #### SIGN-IN ####
 [auth]

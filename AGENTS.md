@@ -2612,3 +2612,31 @@ checksums are my own hashes of the downloaded release assets (desktop, icon and 
 
 **Open questions / handoff:** If the macOS job stays queued, re-run it (`rerun-failed-jobs` once it fails, or cancel and re-run); the
 checksum job runs after it.
+
+### 2026-12-09 — Claude Code (#17: VLC control address needs an opt-in, committed locally, not pushed)
+
+**What changed:** Paul asked to finish #17 (an owner-only VLC control socket). Tested first with a real VLC 3.0.20: the
+interface Absotui uses (`--extraintf rc`, which is VLC 3's Lua `cli`) listens only on TCP or the console. VLC 3's only
+Unix-socket control is the old C module (`--extraintf oldrc --rc-fake-tty --rc-unix <path>`); it works, but it has no
+`rate` command (so no live speed change), no `shutdown` (it's `quit`), no relative seeks, and `play` doesn't resume a pause, so
+the tuned pause/seek handling would have to be redone. Paul chose (card) the smaller fix instead:
+- New optional `[player] allow_remote_control` (default false, in `config.example.toml`). A VLC `address` that resolves to
+  anything but loopback is now refused unless it's set: the startup message (and on switching to VLC) says so, pressing play
+  shows the same message and starts nothing (`App::handle_key`), and `PlayerSession::start_track` / `Player::start` refuse it
+  as a backstop (`Vlc::check_control_address`). With the opt-in there is no warning.
+- README (Files and configuration): on a shared computer use mpv, whose socket is owner-only; VLC's localhost port has no
+  password, so other local users could control playback.
+
+**How it was verified:** `cargo test --locked` (205 passed; the old warning test became one that also covers the opt-in) and
+the CI clippy command clean. Installer merge harness (real `install_config`, downloads stubbed), three runs each, parsed with
+`tomllib`: the v0.15.2 example and a customised one (mpv, `0.0.0.0`, port 5555, an extra key) gain `allow_remote_control =
+false` once and keep their values; stable from the second run. Live against a real Audiobookshelf 2.38.0 (Docker, throwaway
+server and library) with real VLC 3.0.20 (as a non-root user, scratch XDG dirs): default `localhost` plays, seeks and changes
+speed as before; `address = "0.0.0.0"` shows the message at startup and on play, and no VLC or playback session starts; with
+`allow_remote_control = true` VLC starts on `0.0.0.0:1234` and plays, with no warning.
+
+**Not verified:** macOS; mpv (unchanged); the AppImage/AUR/crates.io installs (no installer changes needed: the merge adds the key).
+
+**Open questions / handoff:** Waiting on Paul's go-ahead to push. Release would be 0.16.0 (new config key) with a changelog entry.
+A true owner-only VLC channel would mean either VLC's D-Bus MPRIS interface on Linux or the `oldrc` socket with live speed lost;
+both were offered and not chosen.

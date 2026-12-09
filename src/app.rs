@@ -2195,6 +2195,15 @@ pub fn handle_key(&mut self, key: KeyEvent) {
             if nothing_to_play {
                 return;
             }
+            let starts_playback = match self.view_state {
+                AppView::Home | AppView::PodcastEpisode => true,
+                AppView::Library | AppView::SearchBook => !self.is_podcast,
+                _ => false,
+            };
+            if starts_playback && let Some(warning) = self.player.exposure_warning() {
+                pop_message(3, &warning);
+                return;
+            }
 
             let message = "Loading the media...";
 

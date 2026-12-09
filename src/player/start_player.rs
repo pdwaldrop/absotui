@@ -38,6 +38,10 @@ impl Player {
         };
         let start = track.start.to_string();
 
+        if let Player::Vlc(vlc) = self {
+            vlc.check_control_address()?;
+        }
+
         if let Player::Vlc(vlc) = self && vlc.opens_control_terminal {
             let port = vlc.port.clone();
             let address = vlc.address.clone();

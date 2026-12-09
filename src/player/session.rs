@@ -120,6 +120,11 @@ impl PlayerSession {
     // Whatever still holds the control port/socket (the previous track, or a player
     // left over from a crash) has to be gone first, or the new player can't take it.
     async fn start_track(&mut self, track: Track) {
+        if let Player::Vlc(vlc) = &self.player && let Some(warning) = vlc.exposure_warning() {
+            error!("[PlayerSession] {}", warning.replace('\n', " "));
+            self.is_up = false;
+            return;
+        }
         let _ = self.player.quit();
         self.wait_until_gone().await;
 

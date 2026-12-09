@@ -216,6 +216,8 @@ Absotui creates its config file and secret key itself if they're missing. All se
 
 The cover cache is kept under 200 MB and is safe to delete. The install script also adds `absotui.desktop` to `~/.local/share/applications` on Linux so you can start Absotui from your app launcher. Before 0.14, downloads and covers lived in the config folder; 0.14 moves them on its first start.
 
+**On a computer you share with other people,** use mpv (**Settings > Player**). Absotui controls mpv through a socket only your user account can open. VLC is controlled through a network port on `localhost` instead, which has no password, so other people logged in to the same computer could pause or skip your playback. Absotui refuses a VLC `address` that other machines could reach unless you also set `allow_remote_control = true` under `[player]`.
+
 ## Terminal compatibility
 
 Absotui works in any modern terminal. Cover art and the taskbar/dock icon depend on what your terminal supports:

@@ -43,6 +43,7 @@ pub struct Vlc {
     pub opens_control_terminal: bool,
     pub address: String,
     pub port: String,
+    pub allows_remote_control: bool,
 }
 
 impl Vlc {
@@ -50,23 +51,33 @@ impl Vlc {
         format!("{}:{}", self.address, self.port)
     }
 
-    /// VLC's control port has no password, so it should only listen on this machine.
-    pub fn exposure_warning(&self) -> Option<String> {
+    /// VLC's control port has no password, so one that other machines can reach is refused
+    /// unless `allow_remote_control` is set. Unresolvable addresses are left to fail on launch.
+    pub fn is_reachable_elsewhere(&self) -> bool {
         use std::net::ToSocketAddrs;
-        let port = self.port.parse::<u16>().ok()?;
-        let reachable_elsewhere = if crate::utils::server_address::is_loopback_host(&self.address) {
-            false
-        } else {
-            let addrs: Vec<_> = (self.address.trim_start_matches('[').trim_end_matches(']'), port)
-                .to_socket_addrs().ok()?.collect();
-            addrs.iter().any(|a| !a.ip().is_loopback())
-        };
-        reachable_elsewhere.then(|| format!(
-            "Warning: VLC's control port {} has no password\n\
-             and other machines can reach it. Set address = \"localhost\" under [player]\n\
-             in config.toml unless you need that.",
+        if crate::utils::server_address::is_loopback_host(&self.address) {
+            return false;
+        }
+        let Ok(port) = self.port.parse::<u16>() else { return false };
+        (self.address.trim_start_matches('[').trim_end_matches(']'), port)
+            .to_socket_addrs()
+            .is_ok_and(|mut addrs| addrs.any(|a| !a.ip().is_loopback()))
+    }
+
+    pub fn exposure_warning(&self) -> Option<String> {
+        (self.is_reachable_elsewhere() && !self.allows_remote_control).then(|| format!(
+            "VLC's control port {} has no password and other machines\n\
+             could reach it, so Absotui won't use it. Set address = \"localhost\"\n\
+             under [player] in config.toml, or allow_remote_control = true.",
             self.endpoint()
         ))
+    }
+
+    pub fn check_control_address(&self) -> io::Result<()> {
+        match self.exposure_warning() {
+            Some(warning) => Err(io::Error::other(warning.replace('\n', " "))),
+            None => Ok(()),
+        }
     }
 }
 
@@ -98,6 +109,7 @@ impl Player {
                 opens_control_terminal: config.cvlc_term,
                 address: config.address.clone(),
                 port: config.port.to_string(),
+                allows_remote_control: config.allow_remote_control,
             }),
         }
     }
@@ -236,19 +248,24 @@ fn vlc_seek(stream: &mut TcpStream, target: &str) -> io::Result<()> {
 mod tests {
     use super::*;
 
-    fn vlc(address: &str) -> Player {
-        let config = config::Player { address: address.to_string(), ..config::Player::default() };
+    fn vlc(address: &str, allow_remote_control: bool) -> Player {
+        let config = config::Player { address: address.to_string(), allow_remote_control, ..config::Player::default() };
         Player::new(Backend::Vlc, &config)
     }
 
     #[test]
-    fn vlc_control_on_another_interface_warns() {
+    fn vlc_control_reachable_elsewhere_needs_opting_in() {
         for address in ["localhost", "127.0.0.1", "::1", "[::1]"] {
-            assert!(vlc(address).exposure_warning().is_none(), "{address}");
+            let Player::Vlc(v) = vlc(address, false) else { unreachable!() };
+            assert!(v.exposure_warning().is_none() && v.check_control_address().is_ok(), "{address}");
         }
         for address in ["0.0.0.0", "192.168.1.20", "::"] {
-            let warning = vlc(address).exposure_warning().expect(address);
+            let Player::Vlc(v) = vlc(address, false) else { unreachable!() };
+            let warning = v.exposure_warning().expect(address);
             assert!(warning.contains(address) && warning.lines().all(|l| l.chars().count() <= 80), "{warning}");
+            assert!(v.check_control_address().is_err(), "{address}");
+            let Player::Vlc(v) = vlc(address, true) else { unreachable!() };
+            assert!(v.exposure_warning().is_none() && v.check_control_address().is_ok(), "{address}");
         }
         assert!(Player::new(Backend::Mpv, &config::Player { address: "0.0.0.0".into(), ..config::Player::default() })
             .exposure_warning().is_none());

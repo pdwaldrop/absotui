@@ -37,11 +37,14 @@ pub struct Player {
     pub cvlc_term: bool,
     pub address: String,
     pub port: u16,
+    /// VLC's control port has no password, so an address other machines can reach is refused
+    /// unless this is set.
+    pub allow_remote_control: bool,
 }
 
 impl Default for Player {
     fn default() -> Self {
-        Player { backend: Backend::Vlc, cvlc: true, cvlc_term: false, address: "localhost".to_string(), port: 1234 }
+        Player { backend: Backend::Vlc, cvlc: true, cvlc_term: false, address: "localhost".to_string(), port: 1234, allow_remote_control: false }
     }
 }
 
@@ -230,6 +233,7 @@ mod tests {
         assert_eq!(player.backend, Backend::Vlc);
         assert!(player.cvlc && !player.cvlc_term);
         assert_eq!((player.address.as_str(), player.port), ("localhost", 1234));
+        assert!(!player.allow_remote_control);
         assert_eq!(downloads.auto_download_count, 5);
     }
 
