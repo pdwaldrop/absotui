@@ -2640,3 +2640,23 @@ speed as before; `address = "0.0.0.0"` shows the message at startup and on play,
 **Open questions / handoff:** Waiting on Paul's go-ahead to push. Release would be 0.16.0 (new config key) with a changelog entry.
 A true owner-only VLC channel would mean either VLC's D-Bus MPRIS interface on Linux or the `oldrc` socket with live speed lost;
 both were offered and not chosen.
+
+### 2026-12-10 — Claude Code (v0.16.0 release: #17; AUR draft bumped)
+
+**What changed:** With Paul's go-ahead the #17 fix went to `main` as 4bbf6c8 (a VLC control address other machines can reach is
+refused unless `[player] allow_remote_control = true`; README points shared-computer users to mpv), and v0.16.0 (minor - a new
+config key and a behavior change) was cut for it. The v0.15.2 changelog entry was frozen and a v0.16.0 one added (b30387e, credits
+the reporter); the bump commit is d079bab. The AUR draft is at 0.16.0: three checksums changed (both tarballs and
+`config.example.toml`, which gained the new key).
+
+**How it was verified:** `cargo build`, `cargo test --locked` (205 passed) and the CI clippy command clean; CI on b30387e passed. Cut
+Release and Release succeeded on the first attempt (all three builds and the checksum job); all 12 assets are on the release,
+downloaded fresh, and every file matches `SHA256SUMS.txt`. The x86_64 binary reports 0.16.0, contains the new key and the frozen
+v0.15.2 entry, highest glibc 2.34; the macOS tarball holds the single `absotui` binary. `main`, `stable` and the tag sit on d079bab,
+and the four files the installer fetches from `stable` are byte-identical to the release assets. AUR checksums taken from that
+`SHA256SUMS.txt`; `.SRCINFO` edited by hand (no `makepkg` in the cloud container).
+
+**Not verified:** `makepkg`; a real `absotui --update` or fresh install; the aarch64 and macOS binaries were not run.
+
+**Open questions / handoff:** crates.io 0.16.0 is published from Paul's laptop through a Remote Control session. The reply on #17 waits on
+Paul's approval of the wording. #15 stays open (after 1.0).
