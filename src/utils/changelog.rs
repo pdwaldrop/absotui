@@ -1744,8 +1744,7 @@ let changelog_99 = "Changelog Absotui v0.15.1 (07/12/2026) \n\
          \n\
          Enjoy!\n
          ####\n".to_string();
-let changelog_100 = format!(
-    "Changelog Absotui v{VERSION} (07/12/2026) \n\
+let changelog_100 = "Changelog Absotui v0.15.2 (07/12/2026) \n\
          \n\
          Changed:\n\
          - A rewritten, clearer README, also shown on crates.io: grouped\n\
@@ -1753,10 +1752,28 @@ let changelog_100 = format!(
            and a table of where Absotui keeps its files. No app changes.\n\
          \n\
          Enjoy!\n
+         ####\n".to_string();
+let changelog_101 = format!(
+    "Changelog Absotui v{VERSION} (10/12/2026) \n\
+         \n\
+         Security:\n\
+         - VLC's control port accepts commands without a password, so\n\
+           Absotui now refuses a VLC address in config.toml that other\n\
+           machines can reach (anything but localhost or 127.0.0.1):\n\
+           it shows a message and doesn't start VLC. If you really need\n\
+           that, add allow_remote_control = true under [player].\n\
+           The default (localhost) is unchanged. Thanks to jbqubit for\n\
+           the report.\n\
+         - On a computer shared with other people, mpv is the safer\n\
+           player (Settings > Player): its control socket only works for\n\
+           your own user account.\n\
+         \n\
+         Enjoy!\n
          ####\n"
 );
 
 
+    changelog.push_str(&changelog_101);
     changelog.push_str(&changelog_100);
     changelog.push_str(&changelog_99);
     changelog.push_str(&changelog_98);
