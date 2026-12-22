@@ -73,6 +73,8 @@ jobs:
           cp "target/${{ matrix.target }}/release/absotui" AppDir/usr/bin/absotui
           cp ./linux/absotui.desktop AppDir/absotui.desktop
           cp ./linux/absotui.svg AppDir/absotui.svg
+          # appimagetool makes the required .DirIcon from this PNG.
+          cp ./linux/absotui.png AppDir/absotui.png
           ln -s usr/bin/absotui AppDir/AppRun
 
           curl -sL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
