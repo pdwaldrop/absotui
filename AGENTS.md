@@ -2660,3 +2660,21 @@ and the four files the installer fetches from `stable` are byte-identical to the
 
 **Open questions / handoff:** crates.io 0.16.0 is published from Paul's laptop through a Remote Control session. The reply on #17 waits on
 Paul's approval of the wording. #15 stays open (after 1.0).
+
+### 2026-12-22 — Claude Code (AppImage PNG icon, serde update; not on `main` yet)
+
+**What changed:** Paul asked for a check of the open issues and the GitHub Actions logs (only #15 is open; every run since v0.16.0
+passed), then for fixes to two warnings found there (3770b3b). The release log said the AppImage has no valid `.DirIcon` and that a
+future `appimagetool` will refuse to build without one; since we download its latest build every time, a release could have started
+failing. New `linux/absotui.png` (256x256, rendered from `absotui.svg`), copied into the AppDir by `release.yml`. It is not a release
+asset and the installer doesn't use it. `serde`, `serde_core` and `serde_derive` went from the yanked 1.0.229 to 1.0.230 (lockfile only).
+
+**How it was verified:** `cargo build`, `cargo test --locked` (205 passed) and the CI clippy command clean; `cargo audit` exits 0
+with only the known `chrono` warning. The workflow's own "Build AppImage" script, run locally with the x86_64 release binary: the icon
+error is gone, `.DirIcon` in the image is the PNG, and the AppImage reports 0.16.0.
+
+**Not verified:** the aarch64 AppImage (same script lines) and the workflow on GitHub, which only runs at the next release.
+
+**Open questions / handoff:** Waiting on Paul's go-ahead to push to `main`. If `linux/absotui.svg` changes, re-render the PNG. Left
+alone: the missing AppStream metadata warning, `chrono` (no replacement) and the Node 20 notice on `actions/checkout@v4` and
+`softprops/action-gh-release@v1`.
