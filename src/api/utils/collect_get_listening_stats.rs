@@ -1,5 +1,5 @@
 use crate::api::me::get_listening_stats::{MediaMetadata, Root, Session, StatItem};
-use chrono::{Datelike, Duration, NaiveDate, Weekday};
+use jiff::{ToSpan, civil::{Date, Weekday}};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -14,19 +14,19 @@ pub struct StatsSummary {
     pub books_count: usize,
     pub episodes_count: usize,
     /// Oldest to newest, always exactly 7 entries (0.0 for days with no listening).
-    pub last_7_days: Vec<(NaiveDate, f64)>,
+    pub last_7_days: Vec<(Date, f64)>,
     /// Monday to Sunday, each `dayOfWeek`'s all-time total divided by the number of
     /// distinct calendar weeks any listening was recorded in - an approximate weekly
     /// average, not an ever-growing raw total.
     pub day_of_week_avg: [(Weekday, f64); 7],
     /// Oldest to newest - the calendar heatmap widens/narrows its own window to fit,
     /// rather than this being pre-trimmed to any fixed range.
-    pub daily_totals: Vec<(NaiveDate, f64)>,
+    pub daily_totals: Vec<(Date, f64)>,
     /// Same data as `daily_totals`, pre-indexed by date - the heatmap looks up one
     /// day's total per grid cell every render, and the render loop redraws on a
     /// ~200ms poll regardless of whether this data actually changed, so this is built
     /// once here rather than rebuilt from `daily_totals` on every frame.
-    pub daily_totals_by_date: HashMap<NaiveDate, f64>,
+    pub daily_totals_by_date: HashMap<Date, f64>,
     pub top_items: Vec<(String, f64)>,
     pub top_authors: Vec<(String, f64)>,
     pub top_narrators: Vec<(String, f64)>,
@@ -40,7 +40,7 @@ const RECENT_SESSIONS_N: usize = 8;
 
 impl Default for StatsSummary {
     fn default() -> Self {
-        let order = [Weekday::Mon, Weekday::Tue, Weekday::Wed, Weekday::Thu, Weekday::Fri, Weekday::Sat, Weekday::Sun];
+        let order = [Weekday::Monday, Weekday::Tuesday, Weekday::Wednesday, Weekday::Thursday, Weekday::Friday, Weekday::Saturday, Weekday::Sunday];
         Self {
             total_time: 0.0,
             today: 0.0,
@@ -64,17 +64,17 @@ impl Default for StatsSummary {
     }
 }
 
-pub async fn collect_stats_summary(stats: &Root, today: NaiveDate) -> StatsSummary {
+pub async fn collect_stats_summary(stats: &Root, today: Date) -> StatsSummary {
     let days = parse_days(stats.days.as_ref());
     let items = stats.items.clone().unwrap_or_default();
     let day_of_week = stats.day_of_week.clone().unwrap_or_default();
 
-    let mut active_dates: Vec<NaiveDate> = days.iter().filter(|&(_, &s)| s > 0.0).map(|(&d, _)| d).collect();
+    let mut active_dates: Vec<Date> = days.iter().filter(|&(_, &s)| s > 0.0).map(|(&d, _)| d).collect();
     active_dates.sort();
 
     let (books_count, episodes_count) = count_by_type(&items);
 
-    let mut daily_totals: Vec<(NaiveDate, f64)> = days.iter().map(|(&d, &s)| (d, s)).collect();
+    let mut daily_totals: Vec<(Date, f64)> = days.iter().map(|(&d, &s)| (d, s)).collect();
     daily_totals.sort_by_key(|&(d, _)| d);
 
     let mut recent_sessions = stats.recent_sessions.clone().unwrap_or_default();
@@ -85,7 +85,7 @@ pub async fn collect_stats_summary(stats: &Root, today: NaiveDate) -> StatsSumma
         total_time: stats.total_time.unwrap_or(0.0),
         today: stats.today.unwrap_or(0.0),
         this_week: sum_in_range(&days, week_start(today), today),
-        this_month: sum_in_range(&days, today.with_day(1).unwrap_or(today), today),
+        this_month: sum_in_range(&days, today.first_of_month(), today),
         current_streak: current_streak(&active_dates, today),
         best_streak: best_streak(&active_dates),
         days_active: active_dates.len(),
@@ -118,29 +118,29 @@ fn count_by_type(items: &HashMap<String, StatItem>) -> (usize, usize) {
 // The server only ever emits an entry once real listening happened that day (see
 // getUserListeningStatsHelpers server-side), but a hand-edited or otherwise malformed
 // date key shouldn't be able to panic user-facing display code - skipped instead.
-fn parse_days(days: Option<&HashMap<String, f64>>) -> HashMap<NaiveDate, f64> {
+fn parse_days(days: Option<&HashMap<String, f64>>) -> HashMap<Date, f64> {
     days.into_iter()
         .flatten()
-        .filter_map(|(date_str, &seconds)| NaiveDate::parse_from_str(date_str, "%Y-%m-%d").ok().map(|d| (d, seconds)))
+        .filter_map(|(date_str, &seconds)| Date::strptime("%Y-%m-%d", date_str).ok().map(|d| (d, seconds)))
         .collect()
 }
 
-fn week_start(today: NaiveDate) -> NaiveDate {
-    today - Duration::days(i64::from(today.weekday().num_days_from_monday()))
+fn week_start(today: Date) -> Date {
+    today.saturating_sub(i64::from(today.weekday().to_monday_zero_offset()).days())
 }
 
-fn sum_in_range(days: &HashMap<NaiveDate, f64>, from: NaiveDate, to: NaiveDate) -> f64 {
+fn sum_in_range(days: &HashMap<Date, f64>, from: Date, to: Date) -> f64 {
     days.iter().filter(|&(&d, _)| d >= from && d <= to).map(|(_, &s)| s).sum()
 }
 
 /// Consecutive active days ending today or yesterday - today not having any listening
 /// yet (it's still in progress) shouldn't zero out a streak that's still alive as of
 /// yesterday.
-fn current_streak(active_dates_sorted: &[NaiveDate], today: NaiveDate) -> u32 {
-    let active: HashSet<NaiveDate> = active_dates_sorted.iter().copied().collect();
+fn current_streak(active_dates_sorted: &[Date], today: Date) -> u32 {
+    let active: HashSet<Date> = active_dates_sorted.iter().copied().collect();
     let mut cursor = if active.contains(&today) {
         today
-    } else if let Some(yesterday) = today.pred_opt().filter(|d| active.contains(d)) {
+    } else if let Some(yesterday) = today.yesterday().ok().filter(|d| active.contains(d)) {
         yesterday
     } else {
         return 0;
@@ -149,54 +149,58 @@ fn current_streak(active_dates_sorted: &[NaiveDate], today: NaiveDate) -> u32 {
     let mut streak = 0u32;
     while active.contains(&cursor) {
         streak += 1;
-        match cursor.pred_opt() {
-            Some(d) => cursor = d,
-            None => break,
+        match cursor.yesterday() {
+            Ok(d) => cursor = d,
+            Err(_) => break,
         }
     }
     streak
 }
 
-fn best_streak(active_dates_sorted: &[NaiveDate]) -> u32 {
+fn best_streak(active_dates_sorted: &[Date]) -> u32 {
     let mut best = 0u32;
     let mut current = 0u32;
-    let mut prev: Option<NaiveDate> = None;
+    let mut prev: Option<Date> = None;
     for &d in active_dates_sorted {
-        current = if prev.and_then(|p| p.succ_opt()) == Some(d) { current + 1 } else { 1 };
+        current = if prev.and_then(|p| p.tomorrow().ok()) == Some(d) { current + 1 } else { 1 };
         best = best.max(current);
         prev = Some(d);
     }
     best
 }
 
-fn last_7_days(days: &HashMap<NaiveDate, f64>, today: NaiveDate) -> Vec<(NaiveDate, f64)> {
-    (0..7).rev().map(|i| {
-        let d = today - Duration::days(i);
+fn last_7_days(days: &HashMap<Date, f64>, today: Date) -> Vec<(Date, f64)> {
+    (0..7_i64).rev().map(|i| {
+        let d = today.saturating_sub(i.days());
         (d, days.get(&d).copied().unwrap_or(0.0))
     }).collect()
 }
 
 fn weekday_name(wd: Weekday) -> &'static str {
     match wd {
-        Weekday::Mon => "Monday",
-        Weekday::Tue => "Tuesday",
-        Weekday::Wed => "Wednesday",
-        Weekday::Thu => "Thursday",
-        Weekday::Fri => "Friday",
-        Weekday::Sat => "Saturday",
-        Weekday::Sun => "Sunday",
+        Weekday::Monday => "Monday",
+        Weekday::Tuesday => "Tuesday",
+        Weekday::Wednesday => "Wednesday",
+        Weekday::Thursday => "Thursday",
+        Weekday::Friday => "Friday",
+        Weekday::Saturday => "Saturday",
+        Weekday::Sunday => "Sunday",
     }
 }
 
-fn weekly_average_by_day_of_week(day_of_week: &HashMap<String, f64>, active_dates_sorted: &[NaiveDate]) -> [(Weekday, f64); 7] {
+pub fn weekday_short(wd: Weekday) -> &'static str {
+    &weekday_name(wd)[..3]
+}
+
+fn weekly_average_by_day_of_week(day_of_week: &HashMap<String, f64>, active_dates_sorted: &[Date]) -> [(Weekday, f64); 7] {
     let weeks_observed = active_dates_sorted.iter()
-        .map(|d| (d.iso_week().year(), d.iso_week().week()))
+        .map(|d| (d.iso_week_date().year(), d.iso_week_date().week()))
         .collect::<HashSet<_>>()
         .len()
         .max(1) as f64;
 
-    let order = [Weekday::Mon, Weekday::Tue, Weekday::Wed, Weekday::Thu, Weekday::Fri, Weekday::Sat, Weekday::Sun];
-    let mut result = [(Weekday::Mon, 0.0); 7];
+    let order = [Weekday::Monday, Weekday::Tuesday, Weekday::Wednesday, Weekday::Thursday, Weekday::Friday, Weekday::Saturday, Weekday::Sunday];
+    let mut result = [(Weekday::Monday, 0.0); 7];
     for (i, &wd) in order.iter().enumerate() {
         let total = day_of_week.get(weekday_name(wd)).copied().unwrap_or(0.0);
         result[i] = (wd, total / weeks_observed);
@@ -241,8 +245,8 @@ fn top_genres(items: &HashMap<String, StatItem>) -> Vec<(String, f64)> {
 mod tests {
     use super::*;
 
-    fn d(s: &str) -> NaiveDate {
-        NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+    fn d(s: &str) -> Date {
+        Date::strptime("%Y-%m-%d", s).unwrap()
     }
 
     #[test]
@@ -285,6 +289,14 @@ mod tests {
         assert_eq!(result[6].0, d("2026-09-03"));
         assert_eq!(result[6].1, 120.0);
         assert_eq!(result[0].1, 0.0);
+    }
+
+    #[test]
+    fn weeks_start_on_monday_and_labels_match() {
+        // 2027-01-01 is a Friday.
+        assert_eq!(week_start(d("2027-01-01")), d("2026-12-28"));
+        assert_eq!(week_start(d("2026-12-28")), d("2026-12-28"));
+        assert_eq!(weekday_short(d("2027-01-01").weekday()), "Fri");
     }
 
     #[test]

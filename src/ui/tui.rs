@@ -12,6 +12,7 @@ use ratatui::{
         StatefulWidget, Table, Widget, Wrap
     },
 };
+use crate::api::utils::collect_get_listening_stats::weekday_short;
 use crate::utils::convert_seconds::{convert_seconds_for_prg, format_age, format_duration};
 use crate::utils::format_size::format_size;
 use crate::db::crud::{get_listening_session, get_is_podcast_autoplay, get_is_vlc_running, get_is_per_item_speed, get_is_auto_download, get_is_show_key_bindings};
@@ -20,7 +21,7 @@ use crate::player::integrated::player_info::{format_time, find_current_chapter};
 use crate::utils::html_to_text::html_to_lines;
 use crate::utils::cover_cache::{cover_cache_path, load_cached_cover, fetch_and_cache_cover, fetch_and_cache_episode_cover, fetch_and_cache_external_cover};
 use crate::utils::changelog::latest_changelog_entry;
-use chrono::Datelike;
+use jiff::ToSpan;
 use crate::ui::theme;
 use crate::ui::player_tui;
 
@@ -498,7 +499,7 @@ impl App {
                 // typical terminal heights.
                 let minutes = (seconds / 60.0).round() as u64;
                 Bar::default()
-                    .label(Line::from(format!("{}", date.weekday())))
+                    .label(Line::from(weekday_short(date.weekday())))
                     .value(minutes)
                     .text_value(if *seconds > 0.0 { fmt(*seconds) } else { String::new() })
             })
@@ -523,7 +524,7 @@ impl App {
             .map(|(weekday, seconds)| {
                 let minutes = (seconds / 60.0).round() as u64;
                 Bar::default()
-                    .label(Line::from(format!("{weekday}")))
+                    .label(Line::from(weekday_short(*weekday)))
                     .value(minutes)
                     .text_value(if *seconds > 0.0 { fmt(*seconds) } else { String::new() })
             })
@@ -559,8 +560,8 @@ impl App {
         // a Sunday, so subtracting whole weeks from it doesn't land on a Monday on
         // its own (confirmed live: with today a Thursday, that math put the grid's
         // "Mon" row on an actual Friday).
-        let this_week_start = today - chrono::Duration::days(i64::from(today.weekday().num_days_from_monday()));
-        let window_start = this_week_start - chrono::Duration::weeks((week_columns - 1) as i64);
+        let this_week_start = today.saturating_sub(i64::from(today.weekday().to_monday_zero_offset()).days());
+        let window_start = this_week_start.saturating_sub(((week_columns - 1) as i64).weeks());
         let by_date = &self.stats_summary.daily_totals_by_date;
         let max_in_window = daily_totals.iter()
             .filter(|&&(d, _)| d >= window_start && d <= today)
@@ -581,16 +582,16 @@ impl App {
         // sit above without needing to dodge them - a label only ever occupies the
         // row above the grid, never the grid itself.
         let month_row_y = inner.y;
-        let mut last_labeled_month: Option<u32> = None;
+        let mut last_labeled_month: Option<i8> = None;
         for week in 0..week_columns {
-            let week_start_date = window_start + chrono::Duration::weeks(week as i64);
+            let week_start_date = window_start.saturating_add((week as i64).weeks());
             if Some(week_start_date.month()) == last_labeled_month {
                 continue;
             }
             last_labeled_month = Some(week_start_date.month());
             let x = inner.x + LABEL_WIDTH + (week as u16) * 2;
             if x < inner.x + inner.width {
-                buf.set_string(x, month_row_y, week_start_date.format("%b").to_string(), Style::new().fg(theme::ACCENT_STRUCTURE));
+                buf.set_string(x, month_row_y, week_start_date.strftime("%b").to_string(), Style::new().fg(theme::ACCENT_STRUCTURE));
             }
         }
 
@@ -601,7 +602,7 @@ impl App {
             for week in 0..week_columns {
                 // `week` columns run oldest to newest, left to right; `window_start`
                 // is a real Monday, so `+ week*7 + row` lands on the matching weekday.
-                let date = window_start + chrono::Duration::days((week * 7 + row) as i64);
+                let date = window_start.saturating_add(((week * 7 + row) as i64).days());
                 if date > today {
                     continue;
                 }

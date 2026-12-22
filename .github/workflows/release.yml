@@ -38,7 +38,7 @@ jobs:
             os: macos-latest
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: taiki-e/upload-rust-binary-action@v1
         with:
           # (required) Comma-separated list of binary names (non-extension portion of filename) to build and upload.
@@ -60,8 +60,7 @@ jobs:
       # AppImage packaging only makes sense for Linux targets, and only needs an
       # x86_64 appimagetool regardless of which arch we're packaging - it doesn't
       # execute the payload binary, just embeds a runtime stub for the target arch
-      # (downloaded separately for aarch64, since appimagetool only ships its own
-      # host arch's runtime). absotui only links libc/libm/libgcc_s (confirmed via
+      # (downloaded separately). absotui only links libc/libm/libgcc_s (confirmed via
       # ldd - reqwest here uses rustls, not system OpenSSL, and rusqlite is
       # bundled), so no linuxdeploy-style dependency bundling is needed.
       - name: Build AppImage
@@ -77,21 +76,23 @@ jobs:
           cp ./linux/absotui.png AppDir/absotui.png
           ln -s usr/bin/absotui AppDir/AppRun
 
-          curl -sL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          # Pinned so a new appimagetool can't break a release on its own. To update, change
+          # the version and the checksums below together.
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+          curl -fsSL -o "runtime-$arch" "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-$arch"
+          sha256sum --check --ignore-missing --strict <<'EOF'
+          ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool
+          2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  runtime-x86_64
+          00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444  runtime-aarch64
+          EOF
           chmod +x appimagetool
-
-          runtime_args=()
-          if [[ "$arch" != "x86_64" ]]; then
-            curl -sL -o "runtime-$arch" "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-$arch"
-            runtime_args=(--runtime-file "runtime-$arch")
-          fi
 
           # --updateinformation lets AppImageUpdate/AppImageLauncher find new
           # releases on their own; appimagetool bundles its own zsyncmake, so the
           # matching .zsync file is generated automatically - but it lands in the
           # working directory, not next to the AppImage, so move it into dist/
           # for the upload step below.
-          APPIMAGE_EXTRACT_AND_RUN=1 ARCH="$arch" ./appimagetool "${runtime_args[@]}" \
+          APPIMAGE_EXTRACT_AND_RUN=1 ARCH="$arch" ./appimagetool --runtime-file "runtime-$arch" \
             --updateinformation "gh-releases-zsync|pdwaldrop|absotui|latest|absotui-$arch.AppImage.zsync" \
             AppDir "dist/absotui-$arch.AppImage"
           for z in ./*.AppImage.zsync; do
@@ -99,7 +100,7 @@ jobs:
           done
 
       - name: Create GitHub release and upload files
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v3
         with:
           files: dist/*
         env:

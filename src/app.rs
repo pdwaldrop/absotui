@@ -903,7 +903,7 @@ impl App {
         let server_address = server_address.clone();
         tokio::spawn(async move {
             let summary = match get_listening_stats(&token, server_address).await {
-                Ok(stats) => collect_stats_summary(&stats, chrono::Local::now().date_naive()).await,
+                Ok(stats) => collect_stats_summary(&stats, jiff::ZonedDateTime::now().date()).await,
                 Err(e) => {
                     warn!("[get_listening_stats] {e}");
                     StatsSummary::default()

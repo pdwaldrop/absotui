@@ -1,6 +1,6 @@
 use log::LevelFilter;
 use fern::Dispatch;
-use chrono::Local;
+use jiff::ZonedDateTime;
 use std::fs::OpenOptions;
 use std::path::Path;
 
@@ -40,7 +40,7 @@ pub fn setup_logs() -> Result<(), fern::InitError> {
         .format(|out, message, record| {
             out.finish(format_args!(
                     "{} [{}] - {}",
-                    Local::now().format("%Y-%m-%d %H:%M:%S%.3f"),
+                    ZonedDateTime::now().strftime("%Y-%m-%d %H:%M:%S%.3f"),
                     record.level(),
                     message
             ));

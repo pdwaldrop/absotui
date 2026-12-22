@@ -51,22 +51,22 @@ fn transient_failures() -> std::sync::MutexGuard<'static, HashMap<String, Instan
 const CLOCK_SKEW_NOTE_SECS: i64 = 120;
 
 fn server_now() -> i64 {
-    chrono::Utc::now().timestamp() + CLOCK_OFFSET_SECS.load(Ordering::Relaxed)
+    jiff::Timestamp::now().as_second() + CLOCK_OFFSET_SECS.load(Ordering::Relaxed)
 }
 
 fn clock_offset_from_date_header(date_header: &str, local_now: i64) -> Option<i64> {
-    chrono::DateTime::parse_from_rfc2822(date_header).ok().map(|server_time| server_time.timestamp() - local_now)
+    jiff::fmt::rfc2822::parse(date_header).ok().map(|server_time| server_time.timestamp().as_second() - local_now)
 }
 
 /// Measures how far this computer's clock is from the server's, from the `Date` header
 /// of a public request, and remembers it for every expiry check. A failure leaves the
 /// previous value (0 at startup), i.e. the old behavior of trusting the local clock.
 pub async fn sync_clock_with_server(server_address: &str) {
-    let before = chrono::Utc::now().timestamp();
+    let before = jiff::Timestamp::now().as_second();
     let Ok(response) = api_client().get(format!("{server_address}/ping")).send().await else {
         return;
     };
-    let local_now = (before + chrono::Utc::now().timestamp()) / 2;
+    let local_now = (before + jiff::Timestamp::now().as_second()) / 2;
     let Some(offset) = response
         .headers()
         .get(reqwest::header::DATE)
@@ -265,25 +265,25 @@ mod tests {
 
     #[test]
     fn token_expiring_within_the_margin_is_flagged() {
-        let exp = chrono::Utc::now().timestamp() + 60; // 1 minute left
+        let exp = jiff::Timestamp::now().as_second() + 60; // 1 minute left
         assert!(is_token_expiring_soon(&fake_jwt_with_exp(exp)));
     }
 
     #[test]
     fn token_expiring_well_outside_the_margin_is_not_flagged() {
-        let exp = chrono::Utc::now().timestamp() + 3600; // 1 hour left
+        let exp = jiff::Timestamp::now().as_second() + 3600; // 1 hour left
         assert!(!is_token_expiring_soon(&fake_jwt_with_exp(exp)));
     }
 
     #[test]
     fn already_expired_token_is_flagged() {
-        let exp = chrono::Utc::now().timestamp() - 60; // expired 1 minute ago
+        let exp = jiff::Timestamp::now().as_second() - 60; // expired 1 minute ago
         assert!(is_token_expiring_soon(&fake_jwt_with_exp(exp)));
     }
 
     #[test]
     fn is_token_expired_distinguishes_expired_valid_and_non_jwt() {
-        let now = chrono::Utc::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
         assert_eq!(is_token_expired(&fake_jwt_with_exp(now - 60)), Some(true));
         assert_eq!(is_token_expired(&fake_jwt_with_exp(now + 3600)), Some(false));
         assert_eq!(is_token_expired("opaque-legacy-token"), None);
@@ -303,7 +303,7 @@ mod tests {
     #[test]
     fn clock_offset_comes_from_the_date_header() {
         let local_now = 1_800_000_000;
-        let server_ahead = chrono::DateTime::from_timestamp(local_now + 3900, 0).unwrap().to_rfc2822();
+        let server_ahead = jiff::fmt::rfc2822::to_string(&jiff::Timestamp::from_second(local_now + 3900).unwrap().to_zoned_datetime(jiff::tz::TimeZone::UTC)).unwrap();
         assert_eq!(clock_offset_from_date_header(&server_ahead, local_now), Some(3900));
         assert_eq!(clock_offset_from_date_header("Wed, 21 Oct 2026 04:46:46 GMT", 1_792_558_006), Some(0));
         assert_eq!(clock_offset_from_date_header("not a date", local_now), None);
@@ -330,7 +330,7 @@ mod tests {
 
     #[test]
     fn a_refresh_is_due_only_near_expiry_with_a_refresh_token_and_outside_the_backoff() {
-        let now = chrono::Utc::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
         let expiring = fake_jwt_with_exp(now + 60);
         let fresh = fake_jwt_with_exp(now + 3600);
         let server = "http://refresh-due.invalid";
@@ -344,7 +344,7 @@ mod tests {
 
     #[tokio::test]
     async fn maybe_refresh_token_is_a_no_op_without_a_refresh_token() {
-        let mut token = fake_jwt_with_exp(chrono::Utc::now().timestamp() - 60);
+        let mut token = fake_jwt_with_exp(jiff::Timestamp::now().as_second() - 60);
         let mut refresh_token = String::new();
         let outcome = maybe_refresh_token(&mut token, &mut refresh_token, "someone", "http://unreachable.invalid").await;
         assert_eq!(outcome, RefreshOutcome::NotNeeded);
@@ -356,7 +356,7 @@ mod tests {
     // local account over a connection hiccup that resolved itself moments later.
     #[tokio::test]
     async fn maybe_refresh_token_reports_transient_error_when_the_server_is_unreachable() {
-        let mut token = fake_jwt_with_exp(chrono::Utc::now().timestamp() - 60);
+        let mut token = fake_jwt_with_exp(jiff::Timestamp::now().as_second() - 60);
         let mut refresh_token = "some-refresh-token".to_string();
         // Port 1 is privileged/unbound - connection refused immediately, no DNS
         // dependency, deterministic and fast unlike a real timeout.
@@ -394,7 +394,7 @@ mod tests {
 
         let server = format!("http://{addr}");
         transient_failures().remove(&server);
-        let mut token = fake_jwt_with_exp(chrono::Utc::now().timestamp() - 60);
+        let mut token = fake_jwt_with_exp(jiff::Timestamp::now().as_second() - 60);
         let mut refresh_token = "some-refresh-token".to_string();
         maybe_refresh_token(&mut token, &mut refresh_token, "someone", &server).await
     }
@@ -428,7 +428,7 @@ mod tests {
         });
 
         let server = format!("http://{addr}");
-        let mut token = fake_jwt_with_exp(chrono::Utc::now().timestamp() - 60);
+        let mut token = fake_jwt_with_exp(jiff::Timestamp::now().as_second() - 60);
         let mut refresh_token = "some-refresh-token".to_string();
         for _ in 0..5 {
             assert_eq!(maybe_refresh_token(&mut token, &mut refresh_token, "someone", &server).await, RefreshOutcome::TransientError);

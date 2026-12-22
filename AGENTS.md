@@ -2678,3 +2678,25 @@ error is gone, `.DirIcon` in the image is the PNG, and the AppImage reports 0.16
 **Open questions / handoff:** Waiting on Paul's go-ahead to push to `main`. If `linux/absotui.svg` changes, re-render the PNG. Left
 alone: the missing AppStream metadata warning, `chrono` (no replacement) and the Node 20 notice on `actions/checkout@v4` and
 `softprops/action-gh-release@v1`.
+
+### 2026-12-22 — Claude Code (dependencies and tooling brought up to date; committed locally, not pushed)
+
+**What changed:** Paul asked for everything we use to be current. Every direct crate is now at its latest stable release, with one exception.
+- `rusqlite` 0.41 -> 0.44 (bundled SQLite now 3.55), and `cargo update` for the rest (tokio 1.55, rustls, zbus, clap, ...).
+- `chrono` (unmaintained, RUSTSEC-2026-0543) is replaced by `jiff` 1.1, one of the two crates the advisory recommends. It was used in the Stats
+  dates, the server clock check and log timestamps. This corrects my earlier notes that chrono had no replacement.
+- GitHub Actions: `actions/checkout` v4 -> v7, `softprops/action-gh-release` v1 -> v3 (both run on Node 24, so the Node 20 notice goes).
+- `release.yml` pins `appimagetool` 1.9.1 and the AppImage runtime 20251108 with checksums, instead of whatever is newest that day.
+- **Held back on purpose:** `ratatui-image` stays at 11.1.0. 12.0.0 drops to blocky text covers when a terminal supports images but doesn't
+  report its cell size; 11.1.0 still shows real images there. 12 does fix the lost first keypress in terminals that never answer the image query.
+
+**How it was verified:** Rust 1.100.1: `cargo build`, `cargo test --locked` (206 passed, one new for week start and day labels) and the CI clippy
+command clean; `cargo audit` reports nothing, warnings included. Live against a real Audiobookshelf 3.0.0 (Docker, throwaway): the released v0.16.0
+logged in, then this build opened that database; play, pause, seek, speed, next chapter and stop on VLC; play and seek on mpv; Stats days, heatmap and local-time
+log lines correct. `ratatui-image` 11.1.0 and 12.0.0 were compared on a pty imitating four kinds of terminal. The workflow's "Build AppImage" script
+ran locally for x86_64 and aarch64 (on the v0.16.0 binaries); the x86_64 AppImage starts.
+
+**Not verified:** macOS (CI compiles and tests it on push); the new action versions on GitHub - `action-gh-release` v3 and the pinned AppImage step
+first run at the next release. Podcasts were not tried live.
+
+**Open questions / handoff:** Waiting on Paul's go-ahead to push to `main`. Revisit `ratatui-image` 12 if it regains the cell-size fallback.
