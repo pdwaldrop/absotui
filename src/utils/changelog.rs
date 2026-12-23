@@ -1753,8 +1753,7 @@ let changelog_100 = "Changelog Absotui v0.15.2 (07/12/2026) \n\
          \n\
          Enjoy!\n
          ####\n".to_string();
-let changelog_101 = format!(
-    "Changelog Absotui v{VERSION} (10/12/2026) \n\
+let changelog_101 = "Changelog Absotui v0.16.0 (10/12/2026) \n\
          \n\
          Security:\n\
          - VLC's control port accepts commands without a password, so\n\
@@ -1769,10 +1768,23 @@ let changelog_101 = format!(
            your own user account.\n\
          \n\
          Enjoy!\n
+         ####\n".to_string();
+let changelog_102 = format!(
+    "Changelog Absotui v{VERSION} (23/12/2026) \n\
+         \n\
+         Changed:\n\
+         - Updated the libraries Absotui is built on, including the\n\
+           bundled SQLite. The date library (chrono), which is no longer\n\
+           maintained, was replaced with jiff. Everything should look and\n\
+           work as before.\n\
+         - The AppImage now has a proper icon.\n\
+         \n\
+         Enjoy!\n
          ####\n"
 );
 
 
+    changelog.push_str(&changelog_102);
     changelog.push_str(&changelog_101);
     changelog.push_str(&changelog_100);
     changelog.push_str(&changelog_99);
