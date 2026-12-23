@@ -2700,3 +2700,21 @@ ran locally for x86_64 and aarch64 (on the v0.16.0 binaries); the x86_64 AppImag
 first run at the next release. Podcasts were not tried live.
 
 **Open questions / handoff:** Waiting on Paul's go-ahead to push to `main`. Revisit `ratatui-image` 12 if it regains the cell-size fallback.
+
+### 2026-12-23 — Claude Code (v0.16.1 release: dependency updates; AUR draft bumped; crates.io)
+
+**What changed:** With Paul's go-ahead, v0.16.1 (patch) was cut for the two entries above: the AppImage PNG icon and `serde` (3770b3b) and the
+dependency and tooling updates (b4a2f36). The v0.16.0 changelog entry was frozen and a v0.16.1 one added (82e8705); the bump commit is 9c0b69e.
+AUR draft at 0.16.1 (only the two tarball checksums changed). Published 0.16.1 to crates.io from Paul's computer.
+
+**How it was verified:** `cargo build`, `cargo test --locked` (206 passed) and the CI clippy command clean. Cut Release and Release succeeded on
+the first attempt, so `action-gh-release` v3 and the pinned AppImage tools work on GitHub. All 12 assets are on the release and match
+`SHA256SUMS.txt`. The x86_64 binary and AppImage report 0.16.1. Both AppImages were unpacked: `.DirIcon` is the new PNG and the program inside is
+identical to the one in the matching tarball. Highest glibc unchanged (2.34 x86_64, 2.18 aarch64); the macOS binary is universal. `main`,
+`stable` and the tag were on 9c0b69e, and the four installer files served from `stable` match the release. crates.io's index lists 0.16.1.
+
+**Not verified:** CI on macOS for 82e8705: GitHub cancelled the job without running it and the re-run was still queued. b4a2f36 passed there and
+only changelog text changed after it, so the release didn't wait. `makepkg` (hand-edited `.SRCINFO`); a real `absotui --update` or fresh install;
+the aarch64 and macOS binaries were not run.
+
+**Open questions / handoff:** 1.0.0 is not approved yet; v0.16.1 is meant to be used for a while first.
