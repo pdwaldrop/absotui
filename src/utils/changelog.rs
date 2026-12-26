@@ -1769,8 +1769,7 @@ let changelog_101 = "Changelog Absotui v0.16.0 (10/12/2026) \n\
          \n\
          Enjoy!\n
          ####\n".to_string();
-let changelog_102 = format!(
-    "Changelog Absotui v{VERSION} (23/12/2026) \n\
+let changelog_102 = "Changelog Absotui v0.16.1 (23/12/2026) \n\
          \n\
          Changed:\n\
          - Updated the libraries Absotui is built on, including the\n\
@@ -1780,10 +1779,33 @@ let changelog_102 = format!(
          - The AppImage now has a proper icon.\n\
          \n\
          Enjoy!\n
+         ####\n".to_string();
+let changelog_103 = format!(
+    "Changelog Absotui v{VERSION} (26/12/2026) \n\
+         \n\
+         Fixed:\n\
+         - Your position syncs within about 2 seconds of a pause or a\n\
+           jump, and every 10 seconds while playing as before.\n\
+         - Quitting while paused no longer overwrites newer progress\n\
+           from another device. When you resume after a pause, Absotui\n\
+           goes on where the other device left off and says so.\n\
+         - After a server restart, syncing picks up again by itself.\n\
+         - When the connection drops, the stream is reopened. Before, a\n\
+           long drop could end playback as if the title had finished.\n\
+         - If the server can't be reached when you stop or quit, your\n\
+           position is saved and sent the next time you start Absotui.\n\
+         - Jumps add up when you press quickly, cross from one file to\n\
+           the next in books split into several files, and are sent\n\
+           again if the player ignores them.\n\
+         \n\
+         Thanks to Brozi for the report.\n\
+         \n\
+         Enjoy!\n
          ####\n"
 );
 
 
+    changelog.push_str(&changelog_103);
     changelog.push_str(&changelog_102);
     changelog.push_str(&changelog_101);
     changelog.push_str(&changelog_100);
