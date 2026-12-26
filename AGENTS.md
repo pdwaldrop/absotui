@@ -2745,3 +2745,20 @@ hours-long sessions; MPRIS live; starting a download with no known position (uni
 
 **Open questions / handoff:** Waiting on Paul's go-ahead to push to `main`; no changelog entry or release yet, no reply on #18. Continue Listening's
 progress on book Home still only refreshes with `R`.
+
+### 2026-12-26 — Claude Code (v0.16.2 release: syncing and seeking fixes; AUR draft bumped)
+
+**What changed:** Paul chose to push and release the #18 work from the entry above. It went to `main` as c04bb97, the v0.16.1 changelog entry was
+frozen and a v0.16.2 one added (16ae8b9, credits Brozi); the bump commit is dac1307. The AUR draft is at 0.16.2 (only the two tarball checksums
+changed).
+
+**How it was verified:** `cargo build`, `cargo test --locked` (217 passed) and the CI clippy command clean; CI on 16ae8b9 passed on ubuntu and, on a
+re-run, macOS (GitHub cancelled the first macOS job before it started). Cut Release and Release succeeded on the first attempt; all 12 assets are on
+the release and match `SHA256SUMS.txt`. The x86_64 binary and AppImage report 0.16.2; all three binaries contain the new entry and the frozen
+v0.16.1 one. Highest glibc unchanged (2.34 x86_64, 2.18 aarch64); the macOS binary is universal. `main`, `stable` and the tag were on dac1307, and the
+four installer files served from `stable` match the release.
+
+**Not verified:** `makepkg` (hand-edited `.SRCINFO`); a real `absotui --update` or fresh install; the aarch64 and macOS binaries were not run; the
+playback gaps listed in the entry above still stand.
+
+**Open questions / handoff:** crates.io 0.16.2 is published from Paul's computer through a Remote Control session. No reply on #18 yet, Paul's call.
