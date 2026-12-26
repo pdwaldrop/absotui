@@ -1,21 +1,17 @@
+use crate::api::sessions::sync_open_session::{check, sync_body, SendError, SEND_TIMEOUT};
 use crate::utils::http_client::api_client;
-use color_eyre::eyre::Result; 
 use reqwest::header::AUTHORIZATION;
+use serde_json::json;
 
-// This endpoint closes an open listening session. Optionally provide sync data to update the session before closing it.
-// https://api.audiobookshelf.org/#close-an-open-session
-
-pub async fn close_session_without_send_prg_data(token: Option<&String>, session_id: &str, server_address: String) -> Result<(), reqwest::Error> {
-    let client = api_client();
-
-    let _response = client
-        .post(format!(
-                "{server_address}/api/session/{session_id}/close"
-        ))
-        .header("Content-Type", "application/json")
-        .header(AUTHORIZATION, format!("Bearer {}", token.unwrap()))
+/// Closes an open listening session, with a last position and listening time if there's something left to sync.
+/// <https://api.audiobookshelf.org/#close-an-open-session>
+pub async fn close_session(token: &str, session_id: &str, last_sync: Option<(u32, u32)>, server_address: &str) -> Result<(), SendError> {
+    let body = last_sync.map_or_else(|| json!({}), |(position, time_listened)| sync_body(position, time_listened));
+    check(api_client()
+        .post(format!("{server_address}/api/session/{session_id}/close"))
+        .header(AUTHORIZATION, format!("Bearer {token}"))
+        .timeout(SEND_TIMEOUT)
+        .json(&body)
         .send()
-        .await?;
-
-    Ok(())
+        .await).await
 }

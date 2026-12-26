@@ -71,7 +71,8 @@ pub async fn post_start_playback_session_book(media_player: &str, token: Option<
         .header(AUTHORIZATION, format!("Bearer {}", token.unwrap()))
         .json(&params)
         .send()
-        .await?;
+        .await?
+        .error_for_status()?;
 
     let v: Value = response.json().await?;
 
@@ -149,7 +150,8 @@ pub async fn post_start_playback_session_pod(media_player: &str, token: Option<&
         .header(AUTHORIZATION, format!("Bearer {}", token.unwrap()))
         .json(&params)
         .send()
-        .await?;
+        .await?
+        .error_for_status()?;
 
     let v: Value = response.json().await?;
 

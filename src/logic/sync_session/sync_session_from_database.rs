@@ -1,38 +1,43 @@
 use crate::player::backend::Player;
-use crate::db::crud::{get_listening_session, get_is_loop_break, update_is_vlc_launched_first_time};
-use crate::api::sessions::close_open_session::close_session_without_send_prg_data;
+use crate::db::crud::{get_listening_session, get_is_loop_break, save_progress, update_is_vlc_launched_first_time, SavedProgress};
+use crate::api::sessions::close_open_session::close_session;
 use log::info;
-use crate::api::me::update_media_progress::{update_media_progress_book, update_media_progress2_book, update_media_progress_pod, update_media_progress2_pod};
 use crate::logic::sync_session::wait_prev_session_finished::owns_playback;
 use crate::utils::exit_app::clean_exit;
 use crate::utils::instance_lock;
 use std::time::Duration;
 
-// Closes and syncs the session a previous run left open by exiting mid-playback (crash,
-// kill, closed terminal) and stops its orphaned player. Only for that case: after a normal
-// stop the session row stays behind already synced, and re-sending its position would
-// undo progress made since on another device.
-pub async fn recover_session_left_playing(token: Option<String>, server_address: String, player: &Player) {
+/// The session a previous run left open by exiting mid-playback (crash, kill, closed terminal).
+pub struct LeftoverSession {
+    id_session: String,
+}
+
+/// Turns that session's position into saved progress, which `App::new` sends to the server. Only for that
+/// case: after a normal stop the row stays behind already synced.
+pub fn save_session_left_playing(username: &str) -> Option<LeftoverSession> {
+    let session = get_listening_session().ok()??;
+    let position = f64::from(session.current_time);
+    if session.is_finished || session.synced_position != Some(position) {
+        let _ = save_progress(username, &SavedProgress {
+            id_item: session.id_item,
+            id_episode: session.id_pod,
+            position: session.current_time,
+            duration: session.duration.parse().unwrap_or(0.0),
+            is_finished: session.is_finished,
+            changed_at: session.changed_at,
+            synced_position: session.synced_position,
+            only_if_ahead: session.only_if_ahead,
+        });
+        info!("[startup] The previous run exited mid-playback at {position}s");
+    }
+    Some(LeftoverSession { id_session: session.id_session })
+}
+
+/// Stops the orphaned player and closes the session on the server.
+pub async fn close_session_left_playing(leftover: LeftoverSession, token: Option<String>, server_address: String, player: &Player) {
     let _ = player.quit_gracefully();
-
-    let Ok(Some(session)) = get_listening_session() else { return };
-
-    let _ = close_session_without_send_prg_data(token.as_ref(), session.id_session.as_str(), server_address.clone()).await;
-
-    if session.id_pod.is_empty() {
-        if session.is_finished {
-            let _ = update_media_progress2_book(session.id_item.as_str(), token.as_ref(), Some(session.current_time), &session.duration, true, server_address).await;
-        } else {
-            let _ = update_media_progress_book(session.id_item.as_str(), token.as_ref(), Some(session.current_time), &session.duration, server_address).await;
-        }
-        info!("[startup] Synced book {} left playing by the previous run at {}s", session.id_item, session.current_time);
-    } else {
-        if session.is_finished {
-            let _ = update_media_progress2_pod(session.id_item.as_str(), token.as_ref(), Some(session.current_time), &session.duration, true, session.id_pod.as_str(), server_address).await;
-        } else {
-            let _ = update_media_progress_pod(session.id_item.as_str(), token.as_ref(), Some(session.current_time), &session.duration, session.id_pod.as_str(), server_address).await;
-        }
-        info!("[startup] Synced episode {} left playing by the previous run at {}s", session.id_pod, session.current_time);
+    if let Some(token) = token {
+        let _ = close_session(&token, &leftover.id_session, None, &server_address).await;
     }
 }
 

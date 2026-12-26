@@ -2,8 +2,10 @@ use std::io;
 use std::path::PathBuf;
 use crate::api::libraries::get_library_perso_view_pod::Chapter;
 use crate::config::load_config;
-use crate::db::crud::{get_listening_session, update_is_playback, update_speed_rate, get_speed_rate, update_volume_up, update_volume_down, get_is_per_item_speed, get_item_speed_rate, set_item_speed_rate, update_item_speed_rate, update_pending_seek, get_is_vlc_running, select_default_usr};
+use crate::db::crud::{get_listening_session, update_is_playback, update_speed_rate, get_speed_rate, update_volume_up, update_volume_down, get_is_per_item_speed, get_item_speed_rate, set_item_speed_rate, update_item_speed_rate, request_seek, PendingSeek, get_is_vlc_running, select_default_usr};
+use crate::db::database_struct::ListeningSession;
 use crate::player::backend::Player;
+use crate::player::session::wake_playback;
 use crate::player::integrated::player_info::{effective_speed_rate, find_current_chapter, playing_item_name};
 use crate::utils::cover_cache::cover_cache_path;
 
@@ -18,7 +20,6 @@ pub enum PlaybackCommand {
     Pause,
     Seek(i32),
     /// A position in the whole book or episode, in seconds.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     SeekTo(u32),
     NextChapter,
     PreviousChapter,
@@ -50,12 +51,18 @@ fn previous_chapter_start(chapters: &[Chapter], time: f64) -> Option<f64> {
     target.and_then(|c| c.start)
 }
 
-// A seek can leave the player playing (see Player::seek_resumes_playback); the player bar has to say so.
-fn note_seek_resumed_playback(player: &Player) {
-    if player.seek_resumes_playback()
-        && let Ok(Some(session)) = get_listening_session() {
-            let _ = update_is_playback("1", session.id_session.as_str());
-    }
+// All jumps go through the playback task: a book can be split across files, so only it can turn a
+// position into a seek or a change of file.
+fn jump(seek: PendingSeek) -> io::Result<()> {
+    request_seek(seek).map_err(io::Error::other)?;
+    wake_playback();
+    Ok(())
+}
+
+// Where playback is about to be, counting a jump the task hasn't carried out yet.
+fn upcoming_position(session: &ListeningSession) -> f64 {
+    let position = session.current_time;
+    f64::from(PendingSeek::parse(&session.pending_seek).map_or(position, |seek| seek.target(position)))
 }
 
 fn set_paused(player: &Player, paused: bool) -> io::Result<()> {
@@ -82,28 +89,19 @@ pub fn execute(command: PlaybackCommand, player: &Player, username: &str) -> io:
         }
         PlaybackCommand::Play => set_paused(player, false)?,
         PlaybackCommand::Pause => set_paused(player, true)?,
-        PlaybackCommand::Seek(seconds) => {
-            player.seek_relative(seconds)?;
-            note_seek_resumed_playback(player);
-        }
-        // Book-wide positions go through pending_seek: in a book split across files, a player-native seek is
-        // relative to the current file.
-        PlaybackCommand::SeekTo(seconds) => {
-            if let Ok(Some(session)) = get_listening_session() {
-                let _ = update_pending_seek(&seconds.to_string(), &session.id_session);
-            }
-        }
+        PlaybackCommand::Seek(seconds) => jump(PendingSeek::By(seconds))?,
+        PlaybackCommand::SeekTo(seconds) => jump(PendingSeek::To(seconds))?,
         PlaybackCommand::NextChapter | PlaybackCommand::PreviousChapter => {
             if let Ok(Some(session)) = get_listening_session() {
                 let chapters: Vec<Chapter> = serde_json::from_str(&session.chapters).unwrap_or_default();
-                let time = f64::from(session.current_time);
+                let time = upcoming_position(&session);
                 let start = if command == PlaybackCommand::NextChapter {
                     next_chapter_start(&chapters, time)
                 } else {
                     previous_chapter_start(&chapters, time)
                 };
                 if let Some(start) = start {
-                    let _ = update_pending_seek(&(start.ceil() as u32).to_string(), &session.id_session);
+                    jump(PendingSeek::To(start.ceil() as u32))?;
                 }
             }
         }

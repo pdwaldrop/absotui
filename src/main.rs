@@ -26,7 +26,7 @@ use crate::ui::player_tui::render_player;
 use crate::utils::clap::clap;
 use crate::utils::scroll_wheel::{disable_terminal_scroll_wheel, restore_terminal_scroll_wheel};
 use crate::logic::server_recovery::init_app_with_retry;
-use crate::logic::sync_session::sync_session_from_database::recover_session_left_playing;
+use crate::logic::sync_session::sync_session_from_database::{close_session_left_playing, save_session_left_playing};
 use crate::app::UpdateUninstallStage;
 use crate::logic::update_uninstall::{Action, ProgressEvent};
 use std::os::unix::process::CommandExt;
@@ -85,6 +85,7 @@ async fn main() -> Result<()> {
         // mid-playback; its session gets synced once the server is reachable.
         let other_instance_running = utils::instance_lock::register();
         let previous_run_exited_mid_playback = !other_instance_running && get_is_vlc_running(username.as_str()) == "1";
+        let leftover_session = previous_run_exited_mid_playback.then(|| save_session_left_playing(&username)).flatten();
         if other_instance_running {
             info!("[main] Another Absotui is running - leaving the shared playback state alone");
         } else {
@@ -104,12 +105,12 @@ async fn main() -> Result<()> {
         player::mpris::spawn(app.username.clone());
         std::thread::spawn(utils::cover_cache::prune_cover_cache);
 
-        if previous_run_exited_mid_playback {
+        if let Some(leftover) = leftover_session {
             let token = app.token.clone();
             let server_address = app.server_address.clone();
             let player = app.player.clone();
             tokio::spawn(async move {
-                recover_session_left_playing(token, server_address, &player).await;
+                close_session_left_playing(leftover, token, server_address, &player).await;
             });
         }
 

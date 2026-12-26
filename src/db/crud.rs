@@ -1,4 +1,4 @@
-use rusqlite::{params, Connection, Result};
+use rusqlite::{params, Connection, OptionalExtension, Result};
 use crate::db::database_struct::User;
 use crate::db::database_struct::ListeningSession;
 use crate::db::database_struct::Others;
@@ -506,7 +506,7 @@ pub fn get_listening_session() -> Result<Option<ListeningSession>> {
         // player_tui.rs then has no valid session data to render.
         let _ = conn.busy_timeout(std::time::Duration::from_millis(500));
         let mut stmt = conn.prepare_cached(
-            "SELECT id_session, id_item, current_time_playback, duration, is_finished, id_pod, elapsed_time, title, author, is_playback, chapter, chapters, volume, pending_seek
+            "SELECT id_session, id_item, current_time_playback, duration, is_finished, id_pod, elapsed_time, title, author, is_playback, chapter, chapters, volume, pending_seek, changed_at, synced_position, only_if_ahead
              FROM listening_session
              LIMIT 1",
         )?;
@@ -529,6 +529,9 @@ pub fn get_listening_session() -> Result<Option<ListeningSession>> {
                 chapters: row.get(11)?,
                 volume: row.get(12)?,
                 pending_seek: row.get(13)?,
+                changed_at: row.get(14)?,
+                synced_position: row.get(15)?,
+                only_if_ahead: row.get(16)?,
             };
             return Ok(Some(session));
         }
@@ -574,29 +577,166 @@ pub fn insert_listening_session(
     Ok(())
 }
 
-// Update pending_seek (for `listening_session` table) - a book-wide seconds value
-// requested by the UI (chapter list jump, P/U next/prev chapter), consumed and cleared
-// by the playback loop that owns the running VLC process (see handle_l_book.rs), since
-// only it knows whether fulfilling it means seeking the current file or swapping to a
-// different one. Empty string means no pending request.
-pub fn update_pending_seek(value: &str, id_session: &str) -> Result<()> {
+/// A jump asked for by a key, `absotui ctl` or MPRIS and carried out by the playback task, the only
+/// one that knows which file of a book is loaded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PendingSeek {
+    /// A position in the whole book or episode, in seconds.
+    To(u32),
+    By(i32),
+}
 
-    let db_path = default_db_path();
-
-    let err_message = "Error connecting to the database.";
-
-    if let Ok(conn) = open_db(db_path) {
-
-        conn.execute(
-            "UPDATE listening_session SET pending_seek = ?1 WHERE id_session = ?2",
-            params![value, id_session],
-        )?;
-    } else {
-        pop_message(3, err_message);
-        error!("[update_pending_seek] {err_message}");
+impl PendingSeek {
+    pub fn parse(value: &str) -> Option<Self> {
+        if value.starts_with(['+', '-']) {
+            value.parse().ok().map(Self::By)
+        } else {
+            value.parse().ok().map(Self::To)
+        }
     }
 
-    Ok(())
+    pub fn target(self, position: u32) -> u32 {
+        match self {
+            Self::To(seconds) => seconds,
+            Self::By(seconds) => position.saturating_add_signed(seconds),
+        }
+    }
+
+    // Jumps pressed faster than the task handles them add up instead of replacing each other.
+    fn after(self, earlier: Option<Self>) -> Self {
+        match (self, earlier) {
+            (Self::By(_), Some(Self::To(start))) => Self::To(self.target(start)),
+            (Self::By(seconds), Some(Self::By(before))) => Self::By(before.saturating_add(seconds)),
+            _ => self,
+        }
+    }
+
+    fn as_text(self) -> String {
+        match self {
+            Self::To(seconds) => seconds.to_string(),
+            Self::By(seconds) => format!("{seconds:+}"),
+        }
+    }
+}
+
+// Swaps pending_seek in one transaction, so a jump requested while the task takes the last one is never
+// lost or applied twice. Returns the previous value.
+fn swap_pending_seek(conn: &Connection, new_value: impl FnOnce(Option<PendingSeek>) -> String) -> Result<Option<PendingSeek>> {
+    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+    let earlier = tx.query_row("SELECT pending_seek FROM listening_session LIMIT 1", [], |row| row.get::<_, String>(0))
+        .optional()?
+        .and_then(|value| PendingSeek::parse(&value));
+    tx.execute("UPDATE listening_session SET pending_seek = ?1", params![new_value(earlier)])?;
+    tx.commit()?;
+    Ok(earlier)
+}
+
+pub fn request_seek(seek: PendingSeek) -> Result<()> {
+    swap_pending_seek(&*open_db(default_db_path())?, |earlier| seek.after(earlier).as_text()).map(drop)
+}
+
+pub fn take_pending_seek() -> Option<PendingSeek> {
+    let conn = open_db(default_db_path()).ok()?;
+    swap_pending_seek(&conn, |_| String::new()).ok().flatten()
+}
+
+/// Records that the server has `position` for the current session.
+pub fn update_synced_position(position: Option<f64>, id_session: &str) -> Result<()> {
+    open_db(default_db_path())?.execute(
+        "UPDATE listening_session SET synced_position = ?1 WHERE id_session = ?2",
+        params![position, id_session],
+    ).map(drop)
+}
+
+pub fn update_only_if_ahead(only_if_ahead: bool, id_session: &str) -> Result<()> {
+    open_db(default_db_path())?.execute(
+        "UPDATE listening_session SET only_if_ahead = ?1 WHERE id_session = ?2",
+        params![only_if_ahead, id_session],
+    ).map(drop)
+}
+
+pub fn update_session_id(old: &str, new: &str) -> Result<()> {
+    open_db(default_db_path())?.execute(
+        "UPDATE listening_session SET id_session = ?1 WHERE id_session = ?2",
+        params![new, old],
+    ).map(drop)
+}
+
+/// A position the server doesn't have yet, kept until it does.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SavedProgress {
+    pub id_item: String,
+    /// Empty for a book.
+    pub id_episode: String,
+    pub position: u32,
+    pub duration: f64,
+    pub is_finished: bool,
+    /// When the position last changed, in milliseconds on the server's clock.
+    pub changed_at: i64,
+    /// What the server had when it was last in touch.
+    pub synced_position: Option<f64>,
+    /// Playback started without knowing the server's position, so it may only move forward.
+    pub only_if_ahead: bool,
+}
+
+fn create_saved_progress_table(conn: &Connection) -> Result<()> {
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS saved_progress (
+            username TEXT NOT NULL,
+            id_item TEXT NOT NULL,
+            id_episode TEXT NOT NULL,
+            position INTEGER NOT NULL,
+            duration REAL NOT NULL,
+            is_finished INTEGER NOT NULL,
+            changed_at INTEGER NOT NULL,
+            synced_position REAL,
+            only_if_ahead INTEGER NOT NULL,
+            PRIMARY KEY (username, id_item, id_episode)
+            )",
+        [],
+    ).map(drop)
+}
+
+fn write_saved_progress(conn: &Connection, username: &str, saved: &SavedProgress) -> Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO saved_progress (username, id_item, id_episode, position, duration, is_finished, changed_at, synced_position, only_if_ahead)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![username, saved.id_item, saved.id_episode, saved.position, saved.duration, saved.is_finished, saved.changed_at, saved.synced_position, saved.only_if_ahead],
+    ).map(drop)
+}
+
+fn read_saved_progress(conn: &Connection, username: &str) -> Result<Vec<SavedProgress>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT id_item, id_episode, position, duration, is_finished, changed_at, synced_position, only_if_ahead
+         FROM saved_progress WHERE username = ?1 ORDER BY changed_at",
+    )?;
+    let rows = stmt.query_map(params![username], |row| Ok(SavedProgress {
+        id_item: row.get(0)?,
+        id_episode: row.get(1)?,
+        position: row.get(2)?,
+        duration: row.get(3)?,
+        is_finished: row.get(4)?,
+        changed_at: row.get(5)?,
+        synced_position: row.get(6)?,
+        only_if_ahead: row.get(7)?,
+    }))?;
+    rows.collect()
+}
+
+pub fn save_progress(username: &str, saved: &SavedProgress) -> Result<()> {
+    write_saved_progress(&*open_db(default_db_path())?, username, saved)
+}
+
+pub fn list_saved_progress(username: &str) -> Vec<SavedProgress> {
+    open_db(default_db_path()).and_then(|conn| read_saved_progress(&conn, username)).unwrap_or_default()
+}
+
+// Only this exact entry: a newer one written meanwhile stays.
+pub fn delete_saved_progress(username: &str, saved: &SavedProgress) -> Result<()> {
+    open_db(default_db_path())?.execute(
+        "DELETE FROM saved_progress WHERE username = ?1 AND id_item = ?2 AND id_episode = ?3 AND changed_at = ?4",
+        params![username, saved.id_item, saved.id_episode, saved.changed_at],
+    ).map(drop)
 }
 
 // VLC's own volume is only ever adjusted relatively (volup/voldown - see
@@ -661,7 +801,7 @@ pub fn update_is_playback(value: &str, id_session: &str) -> Result<()> {
 
     Ok(())
 }
-pub fn update_current_time(value: u32, id_session: &str) -> Result<()> {
+pub fn update_current_time(value: u32, changed_at: i64, id_session: &str) -> Result<()> {
 
     let db_path = default_db_path();
 
@@ -670,8 +810,8 @@ pub fn update_current_time(value: u32, id_session: &str) -> Result<()> {
     if let Ok(conn) = open_db(db_path) {
 
         conn.execute(
-            "UPDATE listening_session SET current_time_playback = ?1 WHERE id_session = ?2",
-            params![value, id_session],
+            "UPDATE listening_session SET current_time_playback = ?1, changed_at = ?2 WHERE id_session = ?3",
+            params![value, changed_at, id_session],
         )?;
     } else {
         pop_message(3, err_message);
@@ -1197,7 +1337,10 @@ pub fn init_db() -> Result<()> {
             chapter TEXT NOT NULL,
             chapters TEXT NOT NULL DEFAULT '',
             volume INTEGER NOT NULL DEFAULT 100,
-            pending_seek TEXT NOT NULL DEFAULT ''
+            pending_seek TEXT NOT NULL DEFAULT '',
+            changed_at INTEGER NOT NULL DEFAULT 0,
+            synced_position REAL,
+            only_if_ahead INTEGER NOT NULL DEFAULT 0
             )",
         [],
     )?;
@@ -1220,13 +1363,18 @@ pub fn init_db() -> Result<()> {
         [],
     );
 
-    // Migration for databases created before `pending_seek` existed - see
-    // update_pending_seek's doc comment for what it's for.
+    // Migration for databases created before `pending_seek` existed.
     let _ = conn.execute(
         "ALTER TABLE listening_session ADD COLUMN pending_seek TEXT NOT NULL DEFAULT ''",
         [],
     );
 
+    // Migrations for databases created before these columns existed.
+    for column in ["changed_at INTEGER NOT NULL DEFAULT 0", "synced_position REAL", "only_if_ahead INTEGER NOT NULL DEFAULT 0"] {
+        let _ = conn.execute(&format!("ALTER TABLE listening_session ADD COLUMN {column}"), []);
+    }
+
+    create_saved_progress_table(&conn)?;
     create_downloads_table(&conn)?;
 
     conn.execute(
@@ -1322,6 +1470,47 @@ mod tests {
                  ('auto_on', 'b1', '', '', '', ''), ('auto_off', 'b2', '', '', '', '');",
         ).unwrap();
         conn
+    }
+
+    #[test]
+    fn repeated_jumps_add_up_and_absolute_ones_replace() {
+        use PendingSeek::{By, To};
+        assert_eq!(By(10).after(None), By(10));
+        assert_eq!(By(10).after(Some(By(10))), By(20));
+        assert_eq!(By(-10).after(Some(To(300))), To(290));
+        assert_eq!(To(50).after(Some(By(10))), To(50));
+        for seek in [By(10), By(-10), By(0), To(0), To(300)] {
+            assert_eq!(PendingSeek::parse(&seek.as_text()), Some(seek));
+        }
+        assert_eq!(PendingSeek::parse(""), None);
+        assert_eq!(By(-10).target(4), 0);
+    }
+
+    #[test]
+    fn a_pending_seek_is_taken_once() {
+        let conn = Connection::open(scratch_db("pending-seek")).unwrap();
+        conn.execute_batch("CREATE TABLE listening_session (pending_seek TEXT NOT NULL DEFAULT ''); INSERT INTO listening_session VALUES ('');").unwrap();
+        for _ in 0..2 {
+            swap_pending_seek(&conn, |earlier| PendingSeek::By(10).after(earlier).as_text()).unwrap();
+        }
+        assert_eq!(swap_pending_seek(&conn, |_| String::new()).unwrap(), Some(PendingSeek::By(20)));
+        assert_eq!(swap_pending_seek(&conn, |_| String::new()).unwrap(), None);
+    }
+
+    #[test]
+    fn saved_progress_keeps_one_entry_per_item() {
+        let conn = Connection::open(scratch_db("saved-progress")).unwrap();
+        create_saved_progress_table(&conn).unwrap();
+        let mut saved = SavedProgress {
+            id_item: "b".into(), id_episode: String::new(), position: 10, duration: 100.5, is_finished: false,
+            changed_at: 1, synced_position: None, only_if_ahead: true,
+        };
+        write_saved_progress(&conn, "u", &saved).unwrap();
+        saved.position = 20;
+        saved.synced_position = Some(5.0);
+        write_saved_progress(&conn, "u", &saved).unwrap();
+        assert_eq!(read_saved_progress(&conn, "u").unwrap(), vec![saved]);
+        assert!(read_saved_progress(&conn, "other").unwrap().is_empty());
     }
 
     #[test]

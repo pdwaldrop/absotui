@@ -20,12 +20,13 @@ use crate::api::podcasts::get_podcast_feed::get_podcast_feed;
 use crate::api::library_items::delete_library_item::delete_library_item;
 use crate::api::library_items::get_pod_ep::get_pod_ep;
 use crate::logic::handle_input::handle_l_book::handle_l_book;
+use crate::logic::playback::progress::send_all_saved;
 use crate::logic::handle_input::handle_l_pod::handle_l_pod;
 use crate::logic::handle_input::handle_l_pod_home::handle_l_pod_home;
 use crate::logic::handle_input::handle_add_podcast::create_and_seed_podcast;
 use crate::logic::server_recovery::{diagnose_rejected_login, LoginProblem};
 use crate::config::{ConfigFile, load_config, set_backend};
-use crate::db::crud::{downloads_version, get_is_show_key_bindings, update_is_show_key_bindings, get_is_speed_adjusted_time, update_is_speed_adjusted_time, update_is_podcast_autoplay, delete_user, update_id_selected_lib, get_listening_session, get_is_vlc_running, update_is_per_item_speed, update_is_finished, get_is_auto_download, update_is_auto_download, update_pending_seek, update_login_err, update_user_tokens};
+use crate::db::crud::{downloads_version, get_is_show_key_bindings, update_is_show_key_bindings, get_is_speed_adjusted_time, update_is_speed_adjusted_time, update_is_podcast_autoplay, delete_user, update_id_selected_lib, get_listening_session, get_is_vlc_running, update_is_per_item_speed, update_is_finished, get_is_auto_download, update_is_auto_download, update_login_err, update_user_tokens};
 use crate::api::server::refresh_token::{maybe_refresh_token, refresh_due, refresh_now, sync_clock_with_server, RefreshOutcome};
 use crate::db::database_struct::Database;
 use crate::utils::convert_seconds::format_duration;
@@ -755,6 +756,8 @@ impl App {
             }
             Err(e) => return Err(e),
         };
+        // Before the lists below are fetched, so they show it.
+        send_all_saved(&token, &username, &server_address).await;
     let libraries_names = collect_library_names(&all_libraries).await;
     let media_types = collect_media_types(&all_libraries).await;
     let libraries_ids = collect_library_ids(&all_libraries).await;
@@ -2122,18 +2125,16 @@ pub fn handle_key(&mut self, key: KeyEvent) {
             }
         }
         KeyCode::Char('l') | KeyCode::Right | KeyCode::Enter => {
-            // On a chapter row of the playing book, jump to it via pending_seek: only the playback loop knows which
-            // file holds that chapter.
+            // On a chapter row of the playing book, jump to it.
             if matches!(self.view_state, AppView::Home) && !self.is_podcast
                 && let Some(selected) = self.list_state_cnt_list.selected()
-                && let Some(HomeRow::Chapter { chapter, .. }) = self.build_home_rows().get(selected)
-                && let Ok(Some(session)) = get_listening_session() {
+                && let Some(HomeRow::Chapter { chapter, .. }) = self.build_home_rows().get(selected) {
                     // Round up, not down: chapter boundaries are fractional (e.g.
                     // 9836.105873), and seeking to the truncated whole second would land
                     // just before the real boundary - long enough for one polling tick to
                     // still classify it as the previous chapter and flash the wrong marker.
                     let start = chapter.start.unwrap_or(0.0).ceil() as u32;
-                    let _ = update_pending_seek(&start.to_string(), &session.id_session);
+                    let _ = execute(PlaybackCommand::SeekTo(start), &self.player, self.username.as_str());
                     return;
             }
 

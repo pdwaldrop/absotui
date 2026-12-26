@@ -2,11 +2,14 @@ use std::io;
 use std::time::Duration;
 use std::process::Output;
 use log::{error, info, warn};
+use tokio::sync::Notify;
 use tokio::task::JoinHandle;
-use tokio::time::{sleep, sleep_until, Instant};
+use tokio::time::{sleep, Instant};
 use crate::player::backend::Player;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
+// How often a waiting task looks for a jump requested by another process (`absotui ctl`).
+const INTERRUPT_CHECK_INTERVAL: Duration = Duration::from_millis(200);
 const LOADING_POLL_INTERVAL: Duration = Duration::from_millis(150);
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
@@ -20,6 +23,14 @@ fn stderr_tail(output: &Output) -> String {
     if stderr.is_empty() { String::new() } else { format!(": {}", stderr[start..].trim_start()) }
 }
 
+static WAKE: Notify = Notify::const_new();
+
+/// Ends the playback task's wait between two polls, so a jump is carried out right away.
+pub fn wake_playback() {
+    WAKE.notify_one();
+}
+
+#[derive(Clone)]
 pub enum TrackSource {
     Stream { server_address: String, id_session: String, track_index: i64 },
     Local(String),
@@ -72,6 +83,19 @@ impl PlayerSession {
         self.player.seek_resumes_playback()
     }
 
+    /// The player's position in the current file right now, between two regular polls.
+    pub fn position_now(&self) -> Option<u32> {
+        self.player.poll().and_then(|snapshot| snapshot.position)
+    }
+
+    pub fn is_reachable(&self) -> bool {
+        self.player.is_reachable()
+    }
+
+    pub fn has_track_started(&self) -> bool {
+        self.has_track_started
+    }
+
     pub fn quit(&self) -> io::Result<()> {
         self.player.quit()
     }
@@ -83,13 +107,23 @@ impl PlayerSession {
     // Until the current track reports a real position, a missing one means it's still
     // opening (or paused before its first second) - never passed on as Playing(0), and
     // "at end" only counts as Finished once the track has started. Polled quickly while a
-    // track opens, and Waiting is returned about once a second so the caller isn't stuck.
-    pub async fn next_status(&mut self) -> PlaybackStatus {
+    // track opens, and Waiting is returned about once a second so the caller isn't stuck, or at
+    // once when `is_interrupted` says there's something else to do.
+    pub async fn next_status(&mut self, is_interrupted: impl Fn() -> bool) -> PlaybackStatus {
         if !self.is_up {
             return PlaybackStatus::Closed;
         }
         if let Some(last_poll) = self.last_poll {
-            sleep_until(last_poll + self.poll_interval()).await;
+            let next_poll = last_poll + self.poll_interval();
+            while let Some(left) = next_poll.checked_duration_since(Instant::now()).filter(|left| !left.is_zero()) {
+                tokio::select! {
+                    _ = WAKE.notified() => {}
+                    _ = sleep(left.min(INTERRUPT_CHECK_INTERVAL)) => {}
+                }
+                if is_interrupted() {
+                    return PlaybackStatus::Waiting;
+                }
+            }
         }
         let wait_until = Instant::now() + POLL_INTERVAL;
         loop {
@@ -98,7 +132,8 @@ impl PlayerSession {
             let Some(snapshot) = snapshot else {
                 return PlaybackStatus::Closed;
             };
-            if snapshot.is_at_end && self.has_track_started {
+            // Never started and stopped anyway: the file or stream couldn't be opened.
+            if snapshot.is_at_end && (self.has_track_started || self.track_loaded_at.elapsed() >= STARTUP_TIMEOUT) {
                 return PlaybackStatus::Finished;
             }
             if let Some(position) = snapshot.position {
@@ -217,23 +252,32 @@ mod tests {
     #[tokio::test]
     async fn a_player_paused_in_its_first_second_reports_waiting_instead_of_hanging() {
         let mut session = session_on(fake_mpv("paused-early", 0.4), false);
-        let status = tokio::time::timeout(Duration::from_secs(3), session.next_status()).await;
+        let status = tokio::time::timeout(Duration::from_secs(3), session.next_status(|| false)).await;
         assert!(matches!(status, Ok(PlaybackStatus::Waiting)));
     }
 
     #[tokio::test]
     async fn a_started_track_paused_at_zero_reports_waiting_too() {
         let mut session = session_on(fake_mpv("paused-at-zero", 0.2), true);
-        let status = tokio::time::timeout(Duration::from_secs(3), session.next_status()).await;
+        let status = tokio::time::timeout(Duration::from_secs(3), session.next_status(|| false)).await;
         assert!(matches!(status, Ok(PlaybackStatus::Waiting)));
     }
 
     #[tokio::test]
     async fn a_real_position_is_reported_as_playing() {
         let mut session = session_on(fake_mpv("playing", 42.7), false);
-        let status = tokio::time::timeout(Duration::from_secs(3), session.next_status()).await;
+        let status = tokio::time::timeout(Duration::from_secs(3), session.next_status(|| false)).await;
         assert!(matches!(status, Ok(PlaybackStatus::Playing(42))));
         assert!(session.has_track_started);
+    }
+
+    #[tokio::test]
+    async fn a_jump_ends_the_wait_between_polls() {
+        let mut session = session_on(fake_mpv("interrupted", 42.0), true);
+        session.last_poll = Some(Instant::now());
+        let started = Instant::now();
+        assert!(matches!(session.next_status(|| true).await, PlaybackStatus::Waiting));
+        assert!(started.elapsed() < Duration::from_millis(600));
     }
 
     fn output_with_stderr(stderr: &str) -> Output {

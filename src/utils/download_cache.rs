@@ -10,7 +10,7 @@ use reqwest::{Client, Response, StatusCode};
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
 use crate::api::library_items::play_lib_item_or_pod::{post_start_playback_session_book, post_start_playback_session_pod, AudioTrack};
-use crate::api::sessions::close_open_session::close_session_without_send_prg_data;
+use crate::api::sessions::close_open_session::close_session;
 use crate::db::crud::{insert_download, delete_download, get_download, list_auto_downloaded_ids, list_downloads};
 use crate::db::database_struct::DownloadRow;
 use crate::db::database_struct::DownloadedTrack;
@@ -260,7 +260,7 @@ pub async fn download_book(token: String, item_id: String, title: String, author
     let chapters_json = &info_item[7];
     let tracks: Vec<AudioTrack> = serde_json::from_str(&info_item[8]).unwrap_or_default();
 
-    if let Err(e) = close_session_without_send_prg_data(Some(&token), id_session, server_address.clone()).await {
+    if let Err(e) = close_session(&token, id_session, None, &server_address).await {
         error!("[download_book] failed to close transient session for {item_id}: {e}");
     }
 
@@ -326,7 +326,7 @@ pub async fn download_episode(token: String, podcast_id: String, episode_id: Str
     let duration = &info_item[2];
     let id_session = &info_item[3];
 
-    if let Err(e) = close_session_without_send_prg_data(Some(&token), id_session, server_address.clone()).await {
+    if let Err(e) = close_session(&token, id_session, None, &server_address).await {
         error!("[download_episode] failed to close transient session for {episode_id}: {e}");
     }
 

@@ -36,14 +36,6 @@ pub fn convert_seconds_for_prg(duration: f64, current_time: f64) -> String {
             }
         }
 
-/// Absolute difference between two playback positions, in whole seconds. Used to detect
-/// a large jump (chapter skip, `p`/`u` +/-10s) between polls of VLC's position. Takes the
-/// difference as f64 first - jumping backward makes `new_time` smaller than `old_time`,
-/// and subtracting as u32 directly would underflow and panic.
-pub fn progress_time_diff(new_time: f64, old_time: f64) -> u32 {
-    (new_time - old_time).abs() as u32
-}
-
 /// Formats how long ago something was published as a relative age (e.g. "1 Day",
 /// "2 Weeks", "3 Months", "1 Year"), used for the podcast episode list. Takes "now"
 /// as an explicit parameter rather than reading the clock internally, so this stays
@@ -75,18 +67,7 @@ pub fn format_age(published_at_ms: i64, now_ms: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_age, progress_time_diff};
-
-    #[test]
-    fn forward_playback_gives_small_positive_diff() {
-        assert_eq!(progress_time_diff(101.0, 100.0), 1);
-    }
-
-    #[test]
-    fn backward_jump_does_not_panic_and_gives_absolute_diff() {
-        // e.g. pressing `u` (jump back 10s) near the start of an episode
-        assert_eq!(progress_time_diff(5.0, 15.0), 10);
-    }
+    use super::format_age;
 
     const DAY_MS: i64 = 1000 * 60 * 60 * 24;
 

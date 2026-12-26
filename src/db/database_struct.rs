@@ -49,6 +49,10 @@ pub struct ListeningSession {
     pub chapters: String,
     pub volume: i32,
     pub pending_seek: String,
+    /// When `current_time` last changed, in milliseconds on the server's clock.
+    pub changed_at: i64,
+    pub synced_position: Option<f64>,
+    pub only_if_ahead: bool,
 }
 
 pub struct Others {
@@ -135,6 +139,9 @@ impl Database {
             chapters: String::new(),
             volume: 100,
             pending_seek: String::new(),
+            changed_at: 0,
+            synced_position: None,
+            only_if_ahead: false,
         };
 
         let others = Others {

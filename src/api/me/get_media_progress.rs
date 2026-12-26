@@ -5,6 +5,8 @@ use color_eyre::eyre::{Result, Report};
 use serde::Deserialize;
 use serde::Serialize;
 use log::error;
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
 
 
 #[derive(Deserialize)]
@@ -83,7 +85,10 @@ pub async fn get_book_progress(token: &str, book_id: &String, server_address: St
     // decode-error message doesn't show which field or value actually failed to parse.
     let body_text = response.text().await?;
     match serde_json::from_str::<Root>(&body_text) {
-        Ok(book_progress) => Ok(book_progress),
+        Ok(book_progress) => {
+            remember(book_id, &book_progress);
+            Ok(book_progress)
+        }
         Err(e) => {
             error!("[get_book_progress] failed to parse response for {book_id}: {e}\nraw body: {body_text}");
             Err(Report::new(e))
@@ -91,22 +96,20 @@ pub async fn get_book_progress(token: &str, book_id: &String, server_address: St
     }
 }
 
-/// Same endpoint family, but for a podcast episode specifically. Unlike a book (whose
-/// library item ID doubles as the media's own ID), a podcast episode's progress record
-/// isn't found by the bare episode ID alone - it needs the parent podcast's library item
-/// ID too, the same two-ID shape `update_media_progress2_pod` already uses to write it.
-pub async fn get_episode_progress(token: &str, library_item_id: &str, episode_id: &str, server_address: String) -> Result<Option<Root>> {
+/// The same for a book (empty `episode_id`) or a podcast episode, which also needs its podcast's library
+/// item id. `None` when there's no progress yet.
+pub async fn get_progress(token: &str, library_item_id: &str, episode_id: &str, server_address: &str) -> Result<Option<Root>> {
     let client = api_client();
-    let url = format!("{server_address}/api/me/progress/{library_item_id}/{episode_id}");
+    let path = if episode_id.is_empty() { library_item_id.to_string() } else { format!("{library_item_id}/{episode_id}") };
 
     let response = client
-        .get(url)
+        .get(format!("{server_address}/api/me/progress/{path}"))
         .header(AUTHORIZATION, format!("Bearer {token}"))
         .send()
         .await?;
 
-    // No progress record yet (a new, never-played episode) is a 404, not a failure. The
-    // body is read out either way: an unread one stops the connection from being reused.
+    // Never played is a 404, not a failure. The body is read out either way: an unread one stops the
+    // connection from being reused.
     if response.status() == reqwest::StatusCode::NOT_FOUND {
         let _ = response.bytes().await;
         return Ok(None);
@@ -120,14 +123,37 @@ pub async fn get_episode_progress(token: &str, library_item_id: &str, episode_id
 
     let body_text = response.text().await?;
     match serde_json::from_str::<Root>(&body_text) {
-        Ok(episode_progress) => Ok(Some(episode_progress)),
+        Ok(progress) => {
+            remember(if episode_id.is_empty() { library_item_id } else { episode_id }, &progress);
+            Ok(Some(progress))
+        }
         Err(e) => {
-            error!("[get_episode_progress] failed to parse response for {library_item_id}/{episode_id}: {e}\nraw body: {body_text}");
+            error!("[get_progress] failed to parse response for {path}: {e}\nraw body: {body_text}");
             Err(Report::new(e))
         }
     }
 }
 
+pub async fn get_episode_progress(token: &str, library_item_id: &str, episode_id: &str, server_address: String) -> Result<Option<Root>> {
+    get_progress(token, library_item_id, episode_id, &server_address).await
+}
+
+// Positions seen since launch, so a download played while the server is away can still start in the right place.
+static KNOWN_POSITIONS: LazyLock<Mutex<HashMap<String, f64>>> = LazyLock::new(Default::default);
+
+// A finished item starts over, like on the server.
+fn remember(id: &str, progress: &Root) {
+    remember_position(id, if progress.is_finished { 0.0 } else { progress.current_time });
+}
+
+pub fn remember_position(id: &str, position: f64) {
+    KNOWN_POSITIONS.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), position);
+}
+
+/// `id` is a book's or an episode's.
+pub fn known_position(id: &str) -> Option<f64> {
+    KNOWN_POSITIONS.lock().unwrap_or_else(|e| e.into_inner()).get(id).copied()
+}
 
 #[cfg(test)]
 mod tests {

@@ -54,6 +54,10 @@ fn server_now() -> i64 {
     jiff::Timestamp::now().as_second() + CLOCK_OFFSET_SECS.load(Ordering::Relaxed)
 }
 
+pub fn server_now_ms() -> i64 {
+    jiff::Timestamp::now().as_millisecond() + CLOCK_OFFSET_SECS.load(Ordering::Relaxed) * 1000
+}
+
 fn clock_offset_from_date_header(date_header: &str, local_now: i64) -> Option<i64> {
     jiff::fmt::rfc2822::parse(date_header).ok().map(|server_time| server_time.timestamp().as_second() - local_now)
 }

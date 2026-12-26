@@ -2718,3 +2718,30 @@ only changelog text changed after it, so the release didn't wait. `makepkg` (han
 the aarch64 and macOS binaries were not run.
 
 **Open questions / handoff:** 1.0.0 is not approved yet; v0.16.1 is meant to be used for a while first.
+
+### 2026-12-26 — Claude Code (issue #18: progress syncing and seeking reworked; not on `main` yet)
+
+**What changed:** Issue #18 asked for more frequent syncing or an interval setting. v0.16.1 already synced about every 11 s while
+playing, but testing found real ways to lose the position, and Paul asked to fix syncing and seeking thoroughly. No setting was added.
+The five separate playback loops are now one (`src/logic/playback/`: `run.rs` plays, `progress.rs` syncs), used by books, episodes,
+podcast Home and downloads.
+- Fixed in syncing: a pause wasn't synced; quitting while paused overwrote newer progress from another device; after a server restart
+  every sync failed silently until quit; a stream cut off by an outage counted as "finished"; a position the server couldn't take was lost.
+- Now: sync every 10 s and 2 s after a pause or jump; a lost server session or stream is reopened; resuming after a pause goes on where
+  another device left off (with a message); undelivered positions are kept in a new `saved_progress` table and sent at the next start or play,
+  unless another device moved on since.
+- Seeking: keys, chapters, `ctl` and MPRIS all go through one request that the playback loop carries out. Quick presses add up, 10 s
+  jumps cross file borders in split books, a jump the player drops is sent once more, and MPRIS position jumps work for podcasts.
+- The database gets three `listening_session` columns and the `saved_progress` table (added at startup).
+
+**How it was verified:** `cargo test --locked` (217 passed) and the CI clippy command clean. Live, release build, real Audiobookshelf 3.0.1
+(Docker, throwaway data), scripted in tmux with the server's position read back through its API. mpv: a book, a 3-file book, podcast Home and
+episode list with autoplay, `F` while playing, "phone" changes made through the API, server restart, 20 s and 40 s outages, quitting with the
+server away, `kill -9`, downloaded book and episode with the server away and coming back, half speed. VLC 3.0.20: the 3-file book with jumps, file
+change, pause, phone change, jump while paused, stop and end. v0.16.1 was run through the main cases first to confirm the bugs.
+
+**Not verified:** macOS; Paul's own server, audio and terminal; a real phone app (API calls stood in for it); server outages and podcasts with VLC;
+hours-long sessions; MPRIS live; starting a download with no known position (unit test only).
+
+**Open questions / handoff:** Waiting on Paul's go-ahead to push to `main`; no changelog entry or release yet, no reply on #18. Continue Listening's
+progress on book Home still only refreshes with `R`.

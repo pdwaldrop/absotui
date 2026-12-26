@@ -178,10 +178,6 @@ impl Player {
         self.control(|stream| writeln!(stream, "pause"), json!(["cycle", "pause"]))
     }
 
-    pub fn seek_relative(&self, seconds: i32) -> io::Result<()> {
-        self.control(|stream| vlc_seek(stream, &format!("{seconds:+}")), json!(["seek", seconds, "relative"]))
-    }
-
     pub fn seek_absolute(&self, seconds: u32) -> io::Result<()> {
         self.control(|stream| vlc_seek(stream, &seconds.to_string()), json!(["seek", seconds, "absolute"]))
     }
