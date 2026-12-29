@@ -2762,3 +2762,18 @@ four installer files served from `stable` match the release.
 playback gaps listed in the entry above still stand.
 
 **Open questions / handoff:** crates.io 0.16.2 is published from Paul's computer through a Remote Control session. No reply on #18 yet, Paul's call.
+
+### 2026-12-29 — Claude Code (health check; `zbus` 6.9.0 for a new advisory; not on `main` yet)
+
+**What changed:** Paul asked for a health check of GitHub and crates.io. The scheduled Security audit of 2026-12-28 failed on
+RUSTSEC-2026-0724 (medium): one malformed D-Bus message can cut a program using `zbus` 6.8.0 off from D-Bus. In Absotui that would only stop
+the Linux media keys/MPRIS. `zbus` and `zbus_macros` go to 6.9.0 (lockfile only). Everything else was healthy: v0.16.2's assets match
+`SHA256SUMS.txt`, the installer files on `stable` match the release, and crates.io has 0.16.2.
+
+**How it was verified:** `cargo build`, `cargo test --locked` (217 passed) and the CI clippy command clean; `cargo audit` exits 0 with no
+warnings.
+
+**Not verified:** MPRIS live with the new `zbus`; macOS.
+
+**Open questions / handoff:** Waiting on Paul's go-ahead to push to `main`. The macOS CI job for d67a6c9 (docs and AUR only) never got a GitHub
+runner; it was re-run on 2026-12-29.
