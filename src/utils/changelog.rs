@@ -1780,8 +1780,7 @@ let changelog_102 = "Changelog Absotui v0.16.1 (23/12/2026) \n\
          \n\
          Enjoy!\n
          ####\n".to_string();
-let changelog_103 = format!(
-    "Changelog Absotui v{VERSION} (26/12/2026) \n\
+let changelog_103 = "Changelog Absotui v0.16.2 (26/12/2026) \n\
          \n\
          Fixed:\n\
          - Your position syncs within about 2 seconds of a pause or a\n\
@@ -1801,10 +1800,21 @@ let changelog_103 = format!(
          Thanks to Brozi for the report.\n\
          \n\
          Enjoy!\n
+         ####\n".to_string();
+let changelog_104 = format!(
+    "Changelog Absotui v{VERSION} (30/12/2026) \n\
+         \n\
+         Security:\n\
+         - Updated zbus, the library behind media keys and desktop\n\
+           media widgets on Linux. A malformed message from another\n\
+           program could make them stop working.\n\
+         \n\
+         Enjoy!\n
          ####\n"
 );
 
 
+    changelog.push_str(&changelog_104);
     changelog.push_str(&changelog_103);
     changelog.push_str(&changelog_102);
     changelog.push_str(&changelog_101);
