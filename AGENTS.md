@@ -2777,3 +2777,20 @@ warnings.
 
 **Open questions / handoff:** Waiting on Paul's go-ahead to push to `main`. The macOS CI job for d67a6c9 (docs and AUR only) never got a GitHub
 runner; it was re-run on 2026-12-29.
+
+### 2026-12-31 — Claude Code (v0.16.3 release: `zbus` security update; AUR draft bumped)
+
+**What changed:** With Paul's go-ahead, v0.16.3 (patch) was cut for the `zbus` 6.9.0 update in the entry above (c036d3d, RUSTSEC-2026-0724), the
+only app change since v0.16.2. The v0.16.2 changelog entry was frozen and a v0.16.3 one added (e18970c); the bump commit is 4d08fcd. The AUR
+draft is at 0.16.3 (only the two tarball checksums changed).
+
+**How it was verified:** `cargo build`, `cargo test --locked` (217 passed) and the CI clippy command clean; CI on e18970c passed on ubuntu and
+macOS (it waited about 90 minutes for a runner because of a GitHub Actions incident). Cut Release and Release succeeded on the first attempt; all
+12 assets are on the release and match `SHA256SUMS.txt`. The x86_64 binary and AppImage report 0.16.3; the x86_64 and macOS binaries contain the new
+entry and the frozen v0.16.2 one. Highest glibc on x86_64 is unchanged (2.34); the macOS binary is universal. `main`, `stable` and the tag were on
+4d08fcd, and the four installer files served from `stable` match the release. `cargo publish --dry-run --locked` succeeded.
+
+**Not verified:** `makepkg` (hand-edited `.SRCINFO`); a real `absotui --update` or fresh install; MPRIS live with the new `zbus`; the aarch64 and
+macOS binaries were not run.
+
+**Open questions / handoff:** crates.io 0.16.3 is published from Paul's computer through a Remote Control session.
