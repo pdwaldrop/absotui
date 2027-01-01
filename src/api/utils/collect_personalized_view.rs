@@ -1,7 +1,7 @@
 use crate::api::libraries::get_library_perso_view::Root;
 
 // One entry per entity, even when metadata is missing (a placeholder): these arrays must stay
-// index-aligned with their siblings (see CLAUDE.md's parallel-arrays warning).
+// index-aligned with their siblings (see DEVELOPMENT.md's parallel-arrays warning).
 
 /// collect titles
 pub async fn collect_titles_cnt_list(continue_listening: &[Root]) -> Vec<String> {

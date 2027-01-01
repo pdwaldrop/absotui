@@ -5,5 +5,5 @@ config.toml
 /src/changelog.txt
 /src/macos-sonoma
 /src/macos-sonoma.conf
-.claude/settings.local.json
+settings.local.json
 

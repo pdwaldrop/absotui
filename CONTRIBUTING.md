@@ -11,4 +11,4 @@ This project follows this [branching workflow](https://gist.github.com/digitaljh
 ## 💬 How to Contribute
 - **Suggestions/feedback**: Open a [Feature Request issue](https://github.com/pdwaldrop/absotui/issues/new/choose) or start a [discussion](https://github.com/pdwaldrop/absotui/discussions).
 - **Bugs**: Report bugs not already listed in [issues](https://github.com/pdwaldrop/absotui/issues) or [known bugs](known_bugs.md), using the Bug Report issue template. Installation/update/uninstall problems specifically have their own template.
-- **Code**: Fork the repo, create a branch, and submit a pull request. Run `cargo build`, `cargo clippy --all-targets`, and `cargo test` before opening it — see [CLAUDE.md](CLAUDE.md) for the full command list and codebase architecture notes.
+- **Code**: Fork the repo, create a branch, and submit a pull request. Run `cargo build`, `cargo clippy --all-targets`, and `cargo test` before opening it — see [DEVELOPMENT.md](DEVELOPMENT.md) for the full command list and codebase architecture notes.

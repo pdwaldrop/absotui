@@ -3,7 +3,7 @@ use crate::api::libraries::get_all_books::{Root, Metadata};
 /// collect titles - always one entry per `results` item (an item with missing
 /// media/metadata still gets a placeholder), same as `collect_ids_library` -
 /// callers index this array in lockstep with several others built the same way
-/// (see CLAUDE.md's parallel-arrays warning), so skipping an item here instead
+/// (see DEVELOPMENT.md's parallel-arrays warning), so skipping an item here instead
 /// of the sibling arrays would silently misalign every index after it.
 pub async fn collect_titles_library(library: &Root) -> Vec<String> {
     let mut titles_library = Vec::new();
