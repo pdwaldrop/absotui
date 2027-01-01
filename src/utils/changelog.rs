@@ -1801,8 +1801,7 @@ let changelog_103 = "Changelog Absotui v0.16.2 (26/12/2026) \n\
          \n\
          Enjoy!\n
          ####\n".to_string();
-let changelog_104 = format!(
-    "Changelog Absotui v{VERSION} (30/12/2026) \n\
+let changelog_104 = "Changelog Absotui v0.16.3 (30/12/2026) \n\
          \n\
          Security:\n\
          - Updated zbus, the library behind media keys and desktop\n\
@@ -1810,10 +1809,25 @@ let changelog_104 = format!(
            program could make them stop working.\n\
          \n\
          Enjoy!\n
+         ####\n".to_string();
+let changelog_105 = format!(
+    "Changelog Absotui v{VERSION} (31/12/2026) \n\
+         \n\
+         Fixed:\n\
+         - While paused, Absotui now follows progress made on another\n\
+           device: it checks the server every 30 seconds, and right\n\
+           away when you press R. Resuming goes on from there.\n\
+         - After the computer has been asleep, an old position no\n\
+           longer overwrites newer progress from another device.\n\
+         \n\
+         Thanks to Brozi for the report.\n\
+         \n\
+         Enjoy!\n
          ####\n"
 );
 
 
+    changelog.push_str(&changelog_105);
     changelog.push_str(&changelog_104);
     changelog.push_str(&changelog_103);
     changelog.push_str(&changelog_102);
