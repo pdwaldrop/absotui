@@ -5,8 +5,10 @@ use crate::api::server::refresh_token::server_now_ms;
 use crate::api::sessions::close_open_session::close_session;
 use crate::api::sessions::sync_open_session::{sync_session, SendError};
 use crate::db::crud::{delete_saved_progress, list_saved_progress, save_progress, update_current_time, update_elapsed_time, update_session_id, update_synced_position, SavedProgress};
+use crate::player::session::wake_playback;
 use crate::utils::pop_up_message::pop_message;
 use log::{info, warn};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::task::JoinHandle;
 use tokio::time::{timeout, Instant};
@@ -19,6 +21,21 @@ const SYNC_TIMEOUT: Duration = Duration::from_secs(25);
 const LOOKUP_TIMEOUT: Duration = Duration::from_secs(5);
 const LAST_SYNC_WAIT: Duration = Duration::from_secs(4);
 const FAILURES_BEFORE_MESSAGE: u32 = 2;
+// How often a paused item is checked for progress made on another device.
+const LOOKUP_EVERY: Duration = Duration::from_secs(30);
+const LOOKUP_RETRY: Duration = Duration::from_secs(3);
+// How long playback goes on without syncing while that can't be checked.
+const LOOKUP_GIVE_UP: Duration = Duration::from_secs(60);
+// How long resuming waits for the answer before playing on meanwhile.
+const LOOKUP_WAIT: Duration = Duration::from_secs(1);
+
+static IS_CHECK_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+/// Has a paused item look right away whether another device has moved it on.
+pub fn check_other_devices_now() {
+    IS_CHECK_REQUESTED.store(true, Ordering::Relaxed);
+    wake_playback();
+}
 
 // Positions closer than this are the same place (they're sent as whole seconds).
 const SAME_POSITION: f64 = 1.5;
@@ -103,6 +120,8 @@ struct SyncJob {
     position: u32,
     listened: u32,
     only_if_ahead: bool,
+    // Set for a position that isn't fresh: it may only be sent if no other device has moved on since.
+    unless_moved: Option<SavedProgress>,
 }
 
 struct SyncResult {
@@ -111,6 +130,8 @@ struct SyncResult {
     // The session in use afterwards: a new one if the server had lost the old one.
     session_id: Option<String>,
     error: Option<String>,
+    // Nothing was sent: another device has moved on to here.
+    moved_to: Option<f64>,
 }
 
 impl SyncJob {
@@ -118,12 +139,21 @@ impl SyncJob {
         let (position, listened) = (self.position, self.listened);
         let session_before = self.session_id.clone();
         timeout(SYNC_TIMEOUT, self.sync()).await.unwrap_or_else(|_| SyncResult {
-            position, listened, session_id: session_before, error: Some("no answer from the server".to_string()),
+            position, listened, session_id: session_before, error: Some("no answer from the server".to_string()), moved_to: None,
         })
     }
 
     async fn sync(self) -> SyncResult {
-        let result = |session_id, error| SyncResult { position: self.position, listened: self.listened, session_id, error };
+        let result = |session_id, error| SyncResult { position: self.position, listened: self.listened, session_id, error, moved_to: None };
+        if let Some(saved) = &self.unless_moved {
+            match get_progress(&self.token, &self.id_item, &self.id_episode, &self.server_address).await {
+                Ok(Some(server)) if has_moved_elsewhere(saved, &server) => {
+                    return SyncResult { moved_to: Some(server.current_time), ..result(self.session_id.clone(), None) };
+                }
+                Ok(_) => {}
+                Err(e) => return result(self.session_id.clone(), Some(e.to_string())),
+            }
+        }
         if let Some(id) = &self.session_id {
             match self.send(id).await {
                 Ok(()) => return result(Some(id.clone()), None),
@@ -181,6 +211,14 @@ pub struct ProgressTracker {
     last_attempt: Instant,
     is_urgent: bool,
     failures: u32,
+    lookup: Option<JoinHandle<Option<ServerProgress>>>,
+    next_lookup: Instant,
+    // Where playback was before a break, until it's known whether another device moved on during it.
+    // Nothing is synced meanwhile.
+    before_break: Option<SavedProgress>,
+    break_ended: Instant,
+    // Found by a sync, for the playback loop to act on.
+    moved_to: Option<u32>,
 }
 
 impl ProgressTracker {
@@ -202,6 +240,11 @@ impl ProgressTracker {
             last_attempt: Instant::now(),
             is_urgent: false,
             failures: 0,
+            lookup: None,
+            next_lookup: Instant::now(),
+            before_break: None,
+            break_ended: Instant::now(),
+            moved_to: None,
         }
     }
 
@@ -244,11 +287,16 @@ impl ProgressTracker {
     }
 
     fn is_sync_due(&self) -> bool {
-        if self.in_flight.is_some() || !self.has_unsent() {
+        if self.in_flight.is_some() || self.before_break.is_some() || self.moved_to.is_some() || !self.has_unsent() {
             return false;
         }
         let wait = if self.is_urgent && self.failures == 0 { SYNC_SOON } else { self.retry_delay() };
         self.last_attempt.elapsed() >= wait
+    }
+
+    // Left unsent for a while (paused just before the computer went to sleep, or the server was away).
+    fn is_stale(&self) -> bool {
+        server_now_ms() > self.changed_at + CLOCK_TOLERANCE_MS
     }
 
     fn job(&self, connection: &Connection, position: u32) -> SyncJob {
@@ -262,6 +310,7 @@ impl ProgressTracker {
             position,
             listened: self.listened_unsent as u32,
             only_if_ahead: self.only_if_ahead,
+            unless_moved: self.is_stale().then(|| self.saved(position, false)),
         }
     }
 
@@ -279,15 +328,16 @@ impl ProgressTracker {
         }
     }
 
-    /// Syncs and waits for the answer; `true` if the server has the position (and a live session) now.
-    pub async fn sync_now(&mut self, connection: &Connection, position: u32) -> bool {
+    /// Syncs and waits for the answer: where to go on (another device may have moved on), or `None` if
+    /// the server isn't back.
+    pub async fn sync_now(&mut self, connection: &Connection, position: u32) -> Option<u32> {
         if let Some(handle) = self.in_flight.take() {
             self.take_in(handle.await.ok());
         }
         self.last_attempt = Instant::now();
         let result = self.job(connection, position).run().await;
         self.take_in(Some(result));
-        self.is_in_touch()
+        self.is_in_touch().then(|| self.moved_to.take().unwrap_or(position))
     }
 
     fn show_listened(&mut self) {
@@ -306,6 +356,11 @@ impl ProgressTracker {
             self.row_id.clone_from(new_id);
         }
         self.session_id = result.session_id;
+        if let Some(position) = result.moved_to {
+            self.failures = 0;
+            self.moved_to = Some(self.adopt(position));
+            return;
+        }
         match result.error {
             None => {
                 if self.failures > 0 {
@@ -345,26 +400,91 @@ impl ProgressTracker {
         }
     }
 
-    /// Where another device has moved this item to since the last sync, if it has.
-    pub async fn position_elsewhere(&mut self, connection: &Connection) -> Option<u32> {
-        let saved = self.saved(self.position?, false);
-        let server = timeout(LOOKUP_TIMEOUT, get_progress(&connection.token, &self.id_item, &self.id_episode, &connection.server_address))
-            .await.ok()?.ok()??;
-        if server.is_finished || !has_moved_elsewhere(&saved, &server) {
+    /// Playback goes on after a pause (or the computer's sleep): looks whether another device moved on meanwhile.
+    pub async fn resumed(&mut self, connection: &Connection) -> Option<u32> {
+        if self.before_break.is_none() {
+            self.before_break = Some(self.saved(self.position?, false));
+        }
+        self.break_ended = Instant::now();
+        // One started before the break ended may be out of date.
+        if let Some(lookup) = self.lookup.take() {
+            lookup.abort();
+        }
+        self.start_lookup(connection);
+        if let Some(lookup) = &mut self.lookup && let Ok(server) = timeout(LOOKUP_WAIT, lookup).await {
+            self.lookup = None;
+            return self.take_in_lookup(server.ok().flatten());
+        }
+        None
+    }
+
+    /// The listener chose where to go on, so what other devices did during the break no longer matters.
+    pub fn forget_break(&mut self) {
+        self.before_break = None;
+        self.moved_to = None;
+        if let Some(lookup) = self.lookup.take() {
+            lookup.abort();
+        }
+    }
+
+    /// Where another device has moved this item to, if it has. Called on every turn of the playback loop;
+    /// looks while paused, and after a break until the server has answered.
+    pub async fn moved_elsewhere(&mut self, connection: &Connection, is_paused: bool) -> Option<u32> {
+        if let Some(position) = self.moved_to.take() {
+            return Some(position);
+        }
+        if self.before_break.is_some() && self.break_ended.elapsed() >= LOOKUP_GIVE_UP {
+            self.before_break = None;
+        }
+        if self.lookup.as_ref().is_some_and(JoinHandle::is_finished) && let Some(lookup) = self.lookup.take() {
+            return self.take_in_lookup(lookup.await.ok().flatten());
+        }
+        let is_requested = IS_CHECK_REQUESTED.swap(false, Ordering::Relaxed);
+        if self.lookup.is_none() && (is_paused || self.before_break.is_some()) && (is_requested || Instant::now() >= self.next_lookup) {
+            self.start_lookup(connection);
+        }
+        None
+    }
+
+    fn start_lookup(&mut self, connection: &Connection) {
+        let (token, server_address) = (connection.token.clone(), connection.server_address.clone());
+        let (id_item, id_episode) = (self.id_item.clone(), self.id_episode.clone());
+        self.lookup = Some(tokio::spawn(async move {
+            // No progress on the server at all is an answer too.
+            timeout(LOOKUP_TIMEOUT, get_progress(&token, &id_item, &id_episode, &server_address)).await.ok()?.ok().map(Option::unwrap_or_default)
+        }));
+    }
+
+    fn take_in_lookup(&mut self, server: Option<ServerProgress>) -> Option<u32> {
+        let is_after_break = self.before_break.is_some();
+        self.next_lookup = Instant::now() + if server.is_none() && is_after_break { LOOKUP_RETRY } else { LOOKUP_EVERY };
+        let server = server?;
+        let ours = self.before_break.take().or_else(|| Some(self.saved(self.position?, false)))?;
+        if server.is_finished || !has_moved_elsewhere(&ours, &server) {
             return None;
         }
-        self.set_synced(server.current_time);
-        Some(server.current_time.round() as u32)
+        Some(self.adopt(server.current_time))
+    }
+
+    // Rounded like our own position, or the difference would count as something to send.
+    fn adopt(&mut self, server_position: f64) -> u32 {
+        let position = server_position.round() as u32;
+        self.set_synced(f64::from(position));
+        position
     }
 
     /// Ends the item: closes the session with what's left to send. The position is written down first and
     /// only forgotten once the server has it, so quitting or losing the connection now loses nothing.
     pub async fn finish(&mut self, connection: &Connection, finished_at: Option<u32>) {
-        let final_state = match (finished_at, self.position) {
+        let mut final_state = match (finished_at, self.position) {
             (Some(end), _) => Some(self.saved(end, true)),
             (None, Some(position)) if self.has_unsent() => Some(self.saved(position, false)),
             _ => None,
         };
+        let is_unchecked = self.before_break.is_some() || self.is_stale();
+        if let (Some(saved), Some(before)) = (&mut final_state, &self.before_break) && !saved.is_finished {
+            saved.changed_at = before.changed_at;
+        }
         if let Some(saved) = &final_state {
             let _ = save_progress(&connection.username, saved);
         }
@@ -379,8 +499,12 @@ impl ProgressTracker {
             }
         }
 
+        if let Some(position) = self.moved_to.take() {
+            self.set_position(position);
+        }
+
         // Out of touch for a while, another device may have moved on: only send_saved checks for that.
-        let last_sync = (self.failures == 0)
+        let last_sync = (self.failures == 0 && !is_unchecked)
             .then_some(self.position)
             .flatten()
             .filter(|_| self.has_unsent())
@@ -484,5 +608,43 @@ mod tests {
         assert!(t.is_sync_due());
         t.failures = 100;
         assert_eq!(t.retry_delay(), MAX_RETRY_DELAY);
+    }
+
+    #[test]
+    fn a_position_from_another_device_is_taken_over_without_sending_it_back() {
+        let mut t = tracker();
+        t.position = Some(300);
+        t.changed_at = 100_000;
+        assert_eq!(t.take_in_lookup(Some(server(300.0, 100_000, false))), None);
+        assert_eq!(t.take_in_lookup(Some(server(1500.4, 200_000, false))), Some(1500));
+        t.position = Some(1500);
+        assert!(!t.has_unsent());
+        assert_eq!(t.take_in_lookup(Some(server(1500.4, 200_000, false))), None);
+    }
+
+    #[test]
+    fn nothing_is_synced_after_a_break_until_the_server_has_answered() {
+        let mut t = tracker();
+        t.position = Some(300);
+        t.changed_at = 100_000;
+        t.before_break = Some(t.saved(300, false));
+        t.position = Some(312);
+        t.changed_at = 900_000;
+        t.last_attempt = Instant::now() - Duration::from_secs(60);
+        assert!(!t.is_sync_due());
+        assert_eq!(t.take_in_lookup(None), None);
+        assert!(!t.is_sync_due());
+        assert_eq!(t.take_in_lookup(Some(server(1500.0, 200_000, false))), Some(1500));
+        assert!(t.before_break.is_none());
+    }
+
+    #[test]
+    fn a_sync_that_finds_another_device_ahead_sends_nothing() {
+        let mut t = tracker();
+        t.position = Some(305);
+        t.take_in(Some(SyncResult { position: 305, listened: 5, session_id: Some("s".into()), error: None, moved_to: Some(1500.0) }));
+        t.last_attempt = Instant::now() - Duration::from_secs(60);
+        assert!(!t.is_sync_due());
+        assert_eq!((t.moved_to, t.synced_position, t.failures), (Some(1500), Some(1500.0), 0));
     }
 }

@@ -246,6 +246,7 @@ async fn main() -> Result<()> {
                             && !app.is_capturing_free_text() {
                             app.library_needs_reload = true;
                             keep_place = true;
+                            logic::playback::progress::check_other_devices_now();
                         }
                     }
                     // A resize or any other terminal event only needs the redraw the next

@@ -1,6 +1,6 @@
 use crate::api::library_items::play_lib_item_or_pod::AudioTrack;
 use crate::api::me::get_media_progress::known_position;
-use crate::api::server::refresh_token::{maybe_refresh_token, RefreshOutcome};
+use crate::api::server::refresh_token::{maybe_refresh_token, server_now_ms, RefreshOutcome};
 use crate::db::crud::{delete_user, get_listening_session, insert_listening_session, list_saved_progress, take_pending_seek, update_is_finished, update_is_playback, update_is_vlc_running, update_login_err, update_only_if_ahead, update_synced_position, PendingSeek};
 use crate::db::database_struct::DownloadedItem;
 use crate::logic::playback::progress::{Connection, ProgressTracker};
@@ -19,6 +19,8 @@ const RECONNECT_WAITS: [u64; 7] = [0, 2, 4, 8, 15, 15, 15];
 const JUMP_TIMEOUT: Duration = Duration::from_secs(3);
 // The position stands still between polls at slow speeds too, so without the paused flag it takes a few.
 const STILL_POLLS_WHEN_PAUSED: u32 = 5;
+// A turn of the playback loop takes about a second; much longer and the computer was asleep.
+const SLEEP_GAP_MS: i64 = 30_000;
 
 pub struct PlayTrack {
     pub start_offset: f64,
@@ -194,12 +196,20 @@ impl Jump {
     }
 }
 
+// Another device moved on while this one is paused. The player only goes there on resuming: VLC can't
+// seek without starting to play.
+struct Held {
+    player_at: u32,
+    target: u32,
+}
+
 struct Playback<'a> {
     item: &'a PlaybackItem,
     session: PlayerSession,
     tracker: ProgressTracker,
     track_index: usize,
     jump: Option<Jump>,
+    held: Option<Held>,
     // The server session the player is streaming from.
     stream_session: Option<String>,
 }
@@ -230,6 +240,7 @@ impl Playback<'_> {
     async fn load(&mut self, track_index: usize, position: u32, connection: &Connection) {
         self.track_index = track_index;
         self.jump = None;
+        self.held = None;
         let session_id = self.tracker.session_id.clone().unwrap_or_default();
         let track = Self::track(self.item, self.track_index, position, &session_id, &connection.server_address);
         self.session.switch_track(track).await;
@@ -239,7 +250,7 @@ impl Playback<'_> {
 
     async fn jump_to(&mut self, target: u32, connection: &Connection) {
         let target = self.item.clamp(target);
-        let from = self.tracker.position().unwrap_or(target);
+        let from = self.held.take().map(|held| held.player_at).or(self.tracker.position()).unwrap_or(target);
         self.tracker.set_position(target);
         self.tracker.sync_soon();
         let track_index = self.item.track_at(target);
@@ -256,14 +267,21 @@ impl Playback<'_> {
 
     fn requested_position(&self, seek: PendingSeek, start: u32) -> u32 {
         // A jump still on its way counts from its target; otherwise from the player's exact position.
-        let now = match &self.jump {
-            Some(jump) => jump.to,
-            None => self.session.position_now()
+        let now = match (&self.jump, &self.held) {
+            (Some(jump), _) => jump.to,
+            (None, Some(held)) => held.target,
+            (None, None) => self.session.position_now()
                 .map(|p| self.item.track_start(self.track_index) + p)
                 .or(self.tracker.position())
                 .unwrap_or(start),
         };
         self.item.clamp(seek.target(now))
+    }
+
+    async fn continue_at(&mut self, position: u32, connection: &Connection) {
+        info!("[playback] Another device moved on to {position}s, continuing there");
+        pop_message(3, &format!("Continuing at {}, where another device left off", format_time(position)));
+        self.jump_to(position, connection).await;
     }
 
     // Takes the player's report. `None` while it still shows where it was before a jump.
@@ -299,9 +317,10 @@ impl Playback<'_> {
                 }
                 sleep(Duration::from_millis(250)).await;
             }
-            if self.tracker.sync_now(connection, position).await {
+            if let Some(position) = self.tracker.sync_now(connection, position).await {
                 info!("[playback] Reopening the stream at {position}s");
-                self.load(self.track_index, position, connection).await;
+                self.tracker.set_position(position);
+                self.load(self.item.track_at(position), position, connection).await;
                 clear_message(3);
                 return true;
             }
@@ -346,6 +365,7 @@ pub async fn play(item: &PlaybackItem, start: Start, player: Player, connection:
         tracker: ProgressTracker::new(&item.id_item, &item.id_episode, f64::from(item.duration), media_player, row_id, start.session_id, start.server_position),
         track_index,
         jump: None,
+        held: None,
     };
     clear_message(3);
     let _ = update_is_vlc_running("1", &username);
@@ -377,8 +397,12 @@ async fn run(playback: &mut Playback<'_>, start: u32, connection: &mut Connectio
     let mut still_polls = 0;
     let mut is_paused = false;
     let mut reopened_at: Option<u32> = None;
+    let mut moved_during_sleep: Option<u32> = None;
+    // The next report may still differ from the last one although playback is paused.
+    let mut is_settling = false;
 
     loop {
+        let turn_started = server_now_ms();
         // This task's own copy of the token: a book can play for hours, longer than a token lasts.
         if maybe_refresh_token(&mut connection.token, &mut connection.refresh_token, &connection.username, &connection.server_address).await == RefreshOutcome::Failed {
             let _ = delete_user(&connection.username);
@@ -387,6 +411,24 @@ async fn run(playback: &mut Playback<'_>, start: u32, connection: &mut Connectio
             return Ended::Stopped;
         }
 
+        let moved_to = playback.tracker.moved_elsewhere(connection, is_paused).await;
+        if let Some(target) = moved_during_sleep.take().or(moved_to) {
+            // Paused so recently that the player's reports don't show it yet.
+            let is_just_paused = !is_paused && get_listening_session().ok().flatten().is_some_and(|r| !r.is_playback);
+            if (is_paused || is_just_paused) && let Some(player_at) = playback.held.as_ref().map(|h| h.player_at).or(last_report) {
+                info!("[playback] Another device moved on to {target}s while paused");
+                if is_just_paused {
+                    is_paused = true;
+                    is_settling = true;
+                }
+                playback.tracker.set_position(target);
+                playback.held = Some(Held { player_at, target });
+            } else {
+                playback.continue_at(target, connection).await;
+                last_report = None;
+                still_polls = 0;
+            }
+        }
         playback.tracker.tick(connection).await;
 
         let row = get_listening_session().ok().flatten();
@@ -398,6 +440,7 @@ async fn run(playback: &mut Playback<'_>, start: u32, connection: &mut Connectio
         if row.as_ref().is_some_and(|r| !r.pending_seek.is_empty())
             && let Some(seek) = take_pending_seek() {
                 let target = playback.requested_position(seek, start);
+                playback.tracker.forget_break();
                 playback.jump_to(target, connection).await;
                 // A jump while paused is the user's choice of where to go on, whatever another device did.
                 is_paused = false;
@@ -406,18 +449,25 @@ async fn run(playback: &mut Playback<'_>, start: u32, connection: &mut Connectio
         }
 
         let has_request = || get_listening_session().ok().flatten().is_some_and(|r| !r.pending_seek.is_empty() || r.is_finished);
-        match playback.session.next_status(has_request).await {
+        let status = playback.session.next_status(has_request).await;
+        // Before the player's report is taken in: it would pass for the newest position.
+        if server_now_ms() - turn_started > SLEEP_GAP_MS {
+            info!("[playback] The computer was asleep, checking for progress made on another device");
+            moved_during_sleep = playback.tracker.resumed(connection).await;
+            continue;
+        }
+        match status {
             PlaybackStatus::Playing(position) => {
                 let position = playback.item.track_start(playback.track_index) + position;
                 let Some(position) = playback.settled(position) else { continue };
 
-                if last_report == Some(position) {
+                if last_report == Some(position) || std::mem::take(&mut is_settling) {
                     still_polls += 1;
                     let is_flagged = row.as_ref().is_some_and(|r| !r.is_playback);
                     if !is_flagged && still_polls >= STILL_POLLS_WHEN_PAUSED && playback.is_stream_stale() {
                         info!("[playback] Reopening the stream at {position}s after the server lost the session");
-                        let track_index = playback.track_index;
-                        playback.load(track_index, position, connection).await;
+                        let position = playback.held.as_ref().map_or(position, |held| held.target);
+                        playback.load(playback.item.track_at(position), position, connection).await;
                         last_report = None;
                         still_polls = 0;
                         is_paused = false;
@@ -430,10 +480,9 @@ async fn run(playback: &mut Playback<'_>, start: u32, connection: &mut Connectio
                 } else {
                     if is_paused {
                         is_paused = false;
-                        if let Some(elsewhere) = playback.tracker.position_elsewhere(connection).await {
-                            info!("[playback] Another device moved on to {elsewhere}s while paused, continuing there");
-                            pop_message(3, &format!("Continuing at {}, where another device left off", format_time(elsewhere)));
-                            playback.jump_to(elsewhere, connection).await;
+                        let held = playback.held.as_ref().map(|held| held.target);
+                        if let Some(target) = playback.tracker.resumed(connection).await.or(held) {
+                            playback.continue_at(target, connection).await;
                             last_report = None;
                             still_polls = 0;
                             continue;
@@ -445,9 +494,19 @@ async fn run(playback: &mut Playback<'_>, start: u32, connection: &mut Connectio
                     last_report_at = Instant::now();
                 }
                 last_report = Some(position);
-                playback.tracker.set_position(position);
+                if playback.held.is_none() {
+                    playback.tracker.set_position(position);
+                }
             }
             PlaybackStatus::Waiting => {}
+            // The stream broke off during the pause.
+            PlaybackStatus::Finished if playback.held.is_some() => {
+                if let Some(Held { target, .. }) = playback.held {
+                    playback.load(playback.item.track_at(target), target, connection).await;
+                }
+                last_report = None;
+                is_paused = false;
+            }
             PlaybackStatus::Finished => {
                 let position = playback.tracker.position().unwrap_or(start);
                 let end = playback.item.track_end(playback.track_index);

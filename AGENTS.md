@@ -2797,3 +2797,24 @@ entry and the frozen v0.16.2 one. Highest glibc on x86_64 is unchanged (2.34); t
 macOS binaries were not run.
 
 **Open questions / handoff:** crates.io 0.16.3 is published from Paul's computer through a Remote Control session.
+
+### 2026-12-31 — Agent (issue #18 follow-up: a paused book follows other devices; AI mentions removed; not pushed yet)
+
+**What changed:** Brozi reported on #18 that with v0.16.3 a paused book still showed the old position after listening on the phone, and `R` didn't
+help. Reproduced on mpv and VLC: Absotui only looked at the server when playback resumed.
+- While paused, the server is checked every 30 s, and at once on `R`. The player bar and the list move to the phone's position, and playback goes on
+  there when resumed.
+- Found while testing: after the computer slept, the old position overwrote the phone's. Now nothing is synced after a long gap until the server has
+  been checked. The same goes for resuming while the server is away (for up to a minute), and for a position that stayed unsent for more than 5 s.
+- At Paul's request the AI tool's name is gone from code, docs and this file's headings (see the standing decision). `CLAUDE.md`'s contents moved to
+  `DEVELOPMENT.md`.
+
+**How it was verified:** `cargo build`, `cargo test --locked` (220 passed, 3 new) and the CI clippy command clean. Live, release build, real
+Audiobookshelf 3.0.1 (Docker, throwaway), a 3-file book, with the phone played by API calls. mpv and VLC: Brozi's steps with and without `R`, a move to
+another file, a jump and a stop after the position had moved. mpv: app and player frozen for about 40 s while playing and right after a pause, and the
+server away when resuming. VLC: a server restart during the pause.
+
+**Not verified:** a real phone app, a real suspend, podcasts (same playback loop), macOS, Paul's own server.
+
+**Open questions / handoff:** waiting on Paul's go-ahead to push and release. Git history and earlier GitHub comments still name the tool: Paul chose not to
+rewrite history.
