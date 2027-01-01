@@ -2818,3 +2818,20 @@ server away when resuming. VLC: a server restart during the pause.
 
 **Open questions / handoff:** waiting on Paul's go-ahead to push and release. Git history and earlier GitHub comments still name the tool: Paul chose not to
 rewrite history.
+
+### 2026-12-31 — Agent (v0.16.4 release: a paused book follows other devices; AUR draft bumped)
+
+**What changed:** With Paul's go-ahead the #18 follow-up above (631eeb2) and the docs move (b1d0999) went to `main`, and v0.16.4 (patch) was cut. The
+v0.16.3 changelog entry was frozen and a v0.16.4 one added (680de4c, credits Brozi); the bump commit is dcf5f74. The AUR draft is at 0.16.4 (only the
+two tarball checksums changed).
+
+**How it was verified:** `cargo build`, `cargo test --locked` (220 passed) and the CI clippy command clean; CI on 680de4c passed on ubuntu and macOS. Cut
+Release and Release succeeded on the first attempt; all 12 assets are on the release and match `SHA256SUMS.txt`. The x86_64 binary and AppImage report
+0.16.4; all three binaries contain the new entry and the frozen v0.16.3 one. Highest glibc unchanged (2.34 x86_64, 2.18 aarch64); the macOS binary is
+universal. `main`, `stable` and the tag were on dcf5f74, and the four installer files served from `stable` match the release.
+
+**Not verified:** `makepkg` (hand-edited `.SRCINFO`); a real `absotui --update` or fresh install; the aarch64 and macOS binaries were not run; the gaps
+in the entry above still stand.
+
+**Open questions / handoff:** crates.io 0.16.4 still has to be published from Paul's computer, which was offline at release time. #18 stays open until Brozi
+confirms.
